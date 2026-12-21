@@ -36,3 +36,6 @@ screenshots/
 
 # Local reference videos and archives
 local_refs/
+
+# GitHub Pages build output
+_site/
