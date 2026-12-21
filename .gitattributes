@@ -1,0 +1,13 @@
+# Normalize line endings for text files (LF in the repo)
+* text=auto
+
+# Binary assets: never touch line endings
+*.fbx binary
+*.blend binary
+*.glb binary
+*.gltf text
+*.hdr binary
+*.jpg binary
+*.png binary
+*.webp binary
+*.ktx2 binary
