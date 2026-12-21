@@ -1,0 +1,1 @@
+{"private":true,"scripts":{"start":"node server.mjs"},"dependencies":{"three":"0.187.0"}}

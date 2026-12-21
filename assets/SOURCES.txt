@@ -1,0 +1,41 @@
+The following local surface scans and environments are from Poly Haven, CC0.
+https://polyhaven.com/license
+
+https://polyhaven.com/a/granite_tile_04
+https://polyhaven.com/a/granite_tile_03
+https://polyhaven.com/a/concrete_tile_facade
+https://polyhaven.com/a/grey_plaster_03
+https://polyhaven.com/a/painted_metal_shutter
+https://polyhaven.com/a/sandstone_brick_wall_01
+https://polyhaven.com/a/wood_shutter
+https://polyhaven.com/a/modern_buildings_2
+https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
+
+The skate models have separate license terms in Aeon60_LICENSE_ATTRIBUTION.txt.
+
+Dallas Kink - Poly Haven, CC0. Source maps used locally at 1K, sky at 2K.
+https://polyhaven.com/a/qwantani_sunset_puresky
+https://polyhaven.com/a/brushed_concrete
+https://polyhaven.com/a/asphalt_02
+https://polyhaven.com/a/leafy_grass
+https://polyhaven.com/a/eucalyptus_bark
+https://polyhaven.com/a/palm_bark
+https://polyhaven.com/a/jacaranda_tree
+https://polyhaven.com/a/island_tree_01
+
+Dallas park, Poly Haven CC0. Local 1k JPG maps, selected glTF geometry
+packed in dallas.html by bake-dallas-park.mjs. Model sources:
+https://polyhaven.com/a/rock_09 (diffuse, normal, ARM, simplified geometry)
+https://polyhaven.com/a/shrub_02 (variant B, simplified, diffuse and alpha)
+https://polyhaven.com/a/grass_bermuda_01 (medium F, diffuse and alpha)
+
+Dallas skater - dallas_anatomy.json, CC0, face and hand mesh subsets
+from the MakeHuman base mesh (see license header in the original OBJ).
+https://github.com/makehumancommunity/makehuman/blob/master/makehuman/data/3dobjs/base.obj
+Source coordinates retained in decimetres. Faces triangulated, helper meshes
+removed. The animation, clothing and accessories are generated in dallas-rider.js.
+
+aeon_visibility.jpg - per-vertex visibility baked from the Aeon60 FBX models
+derived from "Inline skate toy keyholder (USD Aeon 60)" by Arnaud Chansavang.
+CC BY-NC-SA 4.0, https://creativecommons.org/licenses/by-nc-sa/4.0/
+See ../Aeon60_LICENSE_ATTRIBUTION.txt and ../bake-dallas-ao.mjs.

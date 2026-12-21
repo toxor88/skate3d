@@ -1,0 +1,29 @@
+<!doctype html><html lang="hu"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MACBA / Barcelona</title><link rel="icon" href="data:,">
+<style>
+body{margin:0;overflow:hidden;background:#abc5d4;color:white;font:600 14px Arial;user-select:none}canvas{display:block}header,footer,aside,main,a{position:fixed;text-shadow:0 2px 9px #20252b66}
+header{left:4vw;top:5vh;font:italic 900 29px Arial;letter-spacing:-1.6px}header:before{content:'';display:inline-block;width:10px;height:21px;background:#ff642c;transform:skew(-20deg);margin-right:9px}
+small{display:block;font: bold 10px monospace;letter-spacing:2px;margin-top:5px}
+aside{left:4vw;bottom:7vh;font:italic 900 17px Arial}b{font-size:64px;letter-spacing:-4px}progress{display:block;width:145px;height:5px;accent-color:#ff642c;border:0}progress::-webkit-progress-bar{background:#ffffff66}progress::-webkit-progress-value{background:coral}
+footer{bottom:7vh;right:4vw;background:#131c25bf;border-radius:12px;padding:14px 18px;font-size:12px}kbd{display:inline-block;border:1px solid #ffffff99;padding:4px 7px;border-radius:5px;margin:0 5px 0 12px}kbd:first-child{margin-left:0}main{top:42%;width:100%;text-align:center}a{bottom:2vh;right:4vw;color:white;font:11px Arial}
+@media(max-width:690px){footer{font-size:10px;padding:6px}aside{bottom:17vh}kbd{margin:2px;padding:3px}}
+header{background:linear-gradient(115deg,#121a23b8,transparent);padding:16px 35px 16px 18px;border-radius:8px}header span{display:block;font:600 12px Arial;letter-spacing:0;margin-top:12px}
+@media(max-width:850px){aside{bottom:17vh}footer{max-width:88vw}}
+body.clean :is(header,main,aside,footer,a){display:none}
+header{background:linear-gradient(112deg,#111c24c4,#111c246b);backdrop-filter:blur(8px);padding:13px 18px;font-size:25px;border:1px solid #ffffff24}
+header span{font-size:11px;margin-top:8px}
+footer{backdrop-filter:blur(8px)}
+@media(max-height:570px){header{top:2vh;left:2vw;padding:9px 13px}header span{margin-top:5px}}
+#combo{position:fixed;right:4vw;top:calc(6vh + 36px);max-width:85vw;background:#101921df;border-radius:6px;padding:8px 13px;border-left:3px solid #ff642c;font:600 14px Arial;pointer-events:none}
+#combo:not([hidden]){display:flex;align-items:center;gap:12px}
+#combo strong{font:italic 900 22px Arial;color:#ff8757}
+#combo span{line-height:1.35}
+header{max-height:75vh;overflow:auto}
+body.clean #combo{display:none}
+#strideMode{margin-top:9px;color:white;background:#101722bd;border:1px solid #ffffff44;border-radius:5px;font:600 12px Arial;padding:5px 8px;cursor:pointer}#strideMode option{background:#141822}
+</style>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+<header>MACBA<small>BARCELONA · PLAÇA DELS ÀNGELS</small><span>1 Korlát　2–5 Padkák　6 Big Four　7 Rámpa　8 Tér</span><span>V Panoráma　H Trükkök　P Tiszta kép</span><select id="strideMode" title="J" aria-label="Hajtásanimáció"><option value="video">Hajtás: Videós</option><option value="orig">Hajtás: Eredeti</option></select><div id="tricks" hidden><span>A / D · 180° &nbsp; Shift + A / D · 360°</span><span>1 Korlát · 2 Padka &nbsp; / &nbsp; Automatikus Frontside</span><span>Bal láb · ↑ + ← Soul &nbsp; / &nbsp; ↑ + → Acid</span><span>Jobb láb · ↑ + → Soul &nbsp; / &nbsp; ↑ + ← Acid</span><span>Korláton szemből · Acid és Pornstar esetén tartsd az E-t is, topside-nál is</span><span>Bal láb · Shift + ↑ + ← Topsoul &nbsp; / &nbsp; Shift + ↑ + → Top Acid</span><span>Jobb láb · Shift + ↑ + → Topsoul &nbsp; / &nbsp; Shift + ↑ + ← Top Acid</span><span>Bal láb · ↓ + ← Mizou &nbsp; / &nbsp; ↓ + → Pornstar</span><span>Jobb láb · ↓ + → Mizou &nbsp; / &nbsp; ↓ + ← Pornstar</span><span>Bal láb · Shift + ↓ + ← Sweatstance &nbsp; / &nbsp; Shift + ↓ + → Top Pornstar</span><span>Jobb láb · Shift + ↓ + → Sweatstance &nbsp; / &nbsp; Shift + ↓ + ← Top Pornstar</span><span>← Bal Makio &nbsp; / &nbsp; → Jobb Makio &nbsp; / &nbsp; Shift + ← / → Fishbrain</span><span>↓ Royale &nbsp; / &nbsp; Shift + ↓ Backside Royale</span><span>↑ Farv (Full Torque) &nbsp; / &nbsp; Shift + ↑ Backside Farv</span><span>Grind közben · új kombinációval váltasz, F → Frontside</span><span>Space · kiugrás, új kombinációval visszaérkezés</span></div></header>
+<main>Betöltés…</main><div id="combo" hidden><strong></strong><span></span></div><aside><b>0</b> km/h<progress value="0" max="9"></progress></aside>
+<footer><kbd>W</kbd> Ellökés <kbd>A D</kbd> Kanyar <kbd>S</kbd> Fék <kbd>Space</kbd> Ugrás <kbd>R</kbd> Újrakezdés</footer>
+<a href="Aeon60_LICENSE_ATTRIBUTION.txt" target="_blank">Arnaud Chansavang · CC BY-NC-SA 4.0</a>
+<script>addEventListener("keydown",e=>{if(e.code==="KeyH"&&!e.repeat)document.querySelector("#tricks").toggleAttribute("hidden")})</script><script type="module" src="game.js"></script></html>

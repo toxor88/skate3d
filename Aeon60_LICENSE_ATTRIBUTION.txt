@@ -1,0 +1,15 @@
+Aeon 60 skate - Unreal Engine assets (SM_Aeon60_Body_R/L.fbx, SM_Aeon60_Wheel.fbx, scene "Aeon60" in Skate_Aggressive.blend)
+
+Based on: "Inline skate toy keyholder (USD Aeon 60)" by Arnaud Chansavang, published on Printables.
+Licence of the original: Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)
+https://creativecommons.org/licenses/by-nc-sa/4.0/
+
+Changes made: scaled to real size (58 mm wheels), assembled (soulframe under the boot, wheels on the axles),
+keyring hole in the liner filled, faces split into material slots, smoothed normals, UVs,
+UCX collision hulls and wheel sockets added, exported as FBX for Unreal Engine.
+These derived files are shared under the same licence (CC BY-NC-SA 4.0): non-commercial use only, with attribution.
+Product names and brands belong to their respective owners.
+
+assets/aeon_visibility.jpg is a derived per-vertex ambient visibility table
+baked from the two Aeon60 boots and wheel above. Same attribution and
+CC BY-NC-SA 4.0 licence. Rebuild with node bake-dallas-ao.mjs (Python + Pillow).
