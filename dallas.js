@@ -14,6 +14,7 @@ import {createGrass} from './dallas/grass.js'
 import {createTrees} from './dallas/trees.js'
 import {createFurniture} from './dallas/furniture.js'
 import {createCars} from './dallas/cars.js'
+import {createLod} from './dallas/lod.js'
 import {createFarField} from './dallas/far-field.js'
 import {createNeighbourhood} from './dallas/neighbourhood.js'
 import {createFlyCamera} from './dallas/free-camera.js'
@@ -54,7 +55,7 @@ function renderPost(){
  renderer.render(gradeQuad,screenCam)
 }
 // Textures, HDR probes, the skate models and the park mesh library load in dallas/assets.js.
-const {skater,shadeRecesses,parkAssets,sky,cement,road,turf,facadeMap,facadeNormal,feetA,feetB,trunkScan,palmScan,leafPhoto,leafMask,fallenLeaf,fallenMask,bodyParts,stepLight,streetLight,lightFrom}=await loadAssets({tex,aniso,qualityLevel,scan,message})
+const {skater,shadeRecesses,parkAssets,sky,cement,road,turf,facadeMap,facadeNormal,feetA,feetB,trunkScan,palmScan,leafPhoto,leafMask,fallenLeaf,fallenMask,bodyParts,stepLight,streetLight,lightFrom,carPack}=await loadAssets({tex,aniso,qualityLevel,scan,message})
 // Skate finish (liner/frame prints, per-material shaders) lives in dallas/skate-finish.js.
 const {skateFinish,kit}=createSkateFinish({canvasTexture})
 // Sun, sky, haze, skate finish and the skate shadow rig live in dallas/lighting.js.
@@ -69,6 +70,8 @@ const {tuftMeshes}=createGrass({canvasTexture,rand,grassLook,qualityLevel,scene}
 // ---------------------------------------------------------------- park dressing
 const [stoneScan,bushScan,bermudaScan]=await parkAssets
 let foliageMesh
+// Detailed models with distance-based detail live in dallas/lod.js.
+const lod=createLod({scene,bias:{low:.45,medium:.7,ultra:1.3,cinematic:1.8}[qualityLevel.name]??1})
 {
  // Trees, palms and planting live in dallas/trees.js.
  const __createTrees=createTrees({reseed,trunkScan,leafPhoto,leafMask,canvasTexture,plantNormals,windTime,sunDir,qualityLevel,canopyShade,rand,add,mergeGeometries,sun,roadPoint,palmScan,scene,bermudaScan,stoneScan,bushScan,cement})
@@ -77,10 +80,12 @@ let foliageMesh
  // Street furniture and signs live in dallas/furniture.js.
  createFurniture({roadPoint,canopyShade,add,mergeGeometries,scene,canvasTexture,trunkScan})
  // Parked cars live in dallas/cars.js.
- createCars({roadPoint,mergeGeometries,add,boxGeo,asphalt})
+ createCars({roadPoint,mergeGeometries,add,boxGeo,asphalt,carPack,lod,canvasTexture})
  // The far field (city ground, tree belt, skyline) lives in dallas/far-field.js.
  createFarField({add,canvasTexture,leafMap,mergeGeometries,sky,skyLookup})
 }
+
+lod.build(carPack.materials,{noShadow:['glass']})
 
 // The surrounding streets and buildings live in dallas/neighbourhood.js.
 createNeighbourhood({scene,cement,lightFrom,streetLight})
@@ -843,6 +848,8 @@ function profileStep(now){
  document.body.append(pre)
  console.log(text)
 }
+// ?view=x,y,z,tx,ty,tz: fixed camera for screenshots of any part of the scene.
+const fixedView=params.get('view')?.split(',').map(Number)
 let last=performance.now()
 renderer.setAnimationLoop(()=>{
  const now=performance.now()
@@ -865,6 +872,7 @@ renderer.setAnimationLoop(()=>{
  if(gpuTimer)gpuTimer.start()
  if(compare){
   for(const m of tuftMeshes)m.visible=true
+  lod.update(camA.position,camB.position)
   renderer.setScissor(0,0,w,h)
   renderer.setScissorTest(true)
   renderer.clear()
@@ -880,7 +888,9 @@ renderer.setAnimationLoop(()=>{
   renderer.setViewport(0,0,w,h)
  }else{
   camA.aspect=w/h;camA.updateProjectionMatrix()
-   viewCamera(camA,version,paused?0:dt)
+  viewCamera(camA,version,paused?0:dt)
+  if(fixedView){camA.position.fromArray(fixedView);camA.lookAt(...fixedView.slice(3))}
+  lod.update(camA.position)
   riderA.visible=version==='orig';riderB.visible=!riderA.visible
   if(!profile)for(const m of tuftMeshes)m.visible=m.boundingSphere.distanceToPoint(camA.position)<qualityLevel.range
   renderer.setViewport(0,0,w,h)

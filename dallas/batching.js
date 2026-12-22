@@ -18,7 +18,7 @@ export function createBatching({scene,railSteel,mergeGeometries,add,available,ss
   const groups=new Map()
   scene.traverse(m=>{
    const a=m.geometry?.attributes
-   if(!m.isMesh||m.isInstancedMesh||m.material===railSteel||!a.uv||!a.normal||a.color)return
+   if(!m.isMesh||m.isInstancedMesh||m.isBatchedMesh||m.material===railSteel||!a.uv||!a.normal||a.color)return
    const key=m.material.uuid+m.castShadow+m.receiveShadow
    if(!groups.has(key))groups.set(key,[])
    groups.get(key).push(m)

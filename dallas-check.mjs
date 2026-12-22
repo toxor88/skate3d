@@ -9,6 +9,7 @@ import * as SCORING from './dallas/scoring.js'
 import * as CAMERA from './dallas/camera.js'
 import * as FLY from './dallas/free-camera.js'
 import * as POSES from './dallas/poses.js'
+import {createLod,pickLevel} from './dallas/lod.js'
 
 // Run the actual fixed-step Dallas simulation without a browser or WebGL.
 // Use the markers to avoid loading textures and building the render scene.
@@ -170,6 +171,28 @@ if(process.env.TRACE_OUT)writeFileSync(process.env.TRACE_OUT,JSON.stringify([tra
  // The original (game.js) version still uses the plain Soul/Topsoul poses.
  assert.deepEqual(pose(soul,'orig',0),GR.grindPose(soul,1,{backwards:false,approach:1,heading:0}))
  console.log('Soul: Topsoul stance and animation, soul foot not topside OK')
+}
+
+// Distance-based detail: levels, hysteresis, hiding and the split view.
+{
+ const limits=[10,30,100]
+ assert.deepEqual([5,20,50,150].map(d=>pickLevel(d,limits,-1)),[0,1,2,3])
+ assert.equal(pickLevel(10.3,limits,0),0);assert.equal(pickLevel(10.7,limits,0),1)
+ assert.equal(pickLevel(9.7,limits,1),1);assert.equal(pickLevel(9.3,limits,1),0)
+ assert.equal(pickLevel(101,limits,3),3);assert.equal(pickLevel(101,limits,0),2);assert.equal(pickLevel(5,limits,3),0)
+ const box=n=>new T.BoxGeometry(1,1,1,n,1,1),scene=new T.Scene(),lod=createLod({scene})
+ const model={name:'m',lods:[new Map([['a',box(4)],['b',box(1)]]),new Map([['a',box(2)]]),new Map([['a',box(1)]])]}
+ for(const x of [0,50])lod.place(model,new T.Matrix4().makeTranslation(x,0,0),{limits})
+ lod.build({a:new T.MeshBasicMaterial(),b:new T.MeshBasicMaterial()},{noShadow:['b']})
+ const shown=()=>lod.objects.map(o=>o.parts.map(p=>p.mesh.getVisibleAt(p.id)?p.shapes.indexOf(p.mesh.getGeometryIdAt(p.id)):-1))
+ lod.update(new T.Vector3())
+ assert.deepEqual(shown(),[[0,0],[2,-1]])
+ lod.update(new T.Vector3(),new T.Vector3(50,0,0))
+ assert.deepEqual(shown(),[[0,0],[0,0]])
+ lod.update(new T.Vector3(500,0,0))
+ assert.deepEqual(shown(),[[-1,-1],[-1,-1]])
+ assert.equal(scene.children.length,2);assert.equal(lod.meshes[1].castShadow,false)
+ console.log('Detail levels: distance, hysteresis, missing parts and split view OK')
 }
 
 // Feed synthetic timestamps to the resolution controller. This tests policy,

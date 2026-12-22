@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {HDRLoader} from 'three/addons/loaders/HDRLoader.js'
 import {loadSkates} from '../scene.js'
+import {loadPack} from './models.js'
 
 const {min}=Math
 
@@ -86,14 +87,15 @@ export async function loadAssets({tex,aniso,qualityLevel,scan,message}){
   }catch(error){console.warn('Local lighting unavailable',name,error);return null}
  }
  const probes=Promise.all([localLight('rail'),localLight('street')])
- const [sky,cement,road,turf,facadeMap,facadeNormal,feetA,feetB,trunkScan,palmScan,leafPhoto,leafMask,fallenLeaf,fallenMask,bodyParts]=await Promise.all([
+ const [sky,cement,road,turf,facadeMap,facadeNormal,feetA,feetB,trunkScan,palmScan,leafPhoto,leafMask,fallenLeaf,fallenMask,bodyParts,carPack]=await Promise.all([
   new HDRLoader().loadAsync('./assets/qwantani_sunset_puresky_hdri_2k.hdr'),
   scan('brushed_concrete',2.5,true),scan('asphalt_02',3.3,true),scan('leafy_grass',2),
   tex.loadAsync('./assets/concrete_tile_facade_Diffuse.jpg'),tex.loadAsync('./assets/concrete_tile_facade_nor_gl.jpg'),
   skates,skates.then(pair=>pair.map(foot=>foot.clone())),scan('eucalyptus_bark',1),scan('palm_bark',1),
   tex.loadAsync('./assets/jacaranda_tree_leaves_diff_1k.jpg'),
   tex.loadAsync('./assets/jacaranda_tree_leaves_alpha_1k.jpg'),
-  tex.loadAsync('./assets/island_tree_01_leaves_diff_1k.jpg'),tex.loadAsync('./assets/island_tree_01_leaves_alpha_1k.jpg'),skater?.anatomy()
+  tex.loadAsync('./assets/island_tree_01_leaves_diff_1k.jpg'),tex.loadAsync('./assets/island_tree_01_leaves_alpha_1k.jpg'),skater?.anatomy(),
+  loadPack('cars',min(4,aniso))
  ]).catch(e=>{message.textContent='A pálya betöltése nem sikerült.';throw e})
  sky.mapping=T.EquirectangularReflectionMapping
  const [stepLight,streetLight]=await probes
@@ -103,5 +105,5 @@ export async function loadAssets({tex,aniso,qualityLevel,scan,message}){
  }
  fallenLeaf.colorSpace=T.SRGBColorSpace
  fallenLeaf.anisotropy=fallenMask.anisotropy=aniso
- return {skater,shadeRecesses,parkAssets,sky,cement,road,turf,facadeMap,facadeNormal,feetA,feetB,trunkScan,palmScan,leafPhoto,leafMask,fallenLeaf,fallenMask,bodyParts,stepLight,streetLight,lightFrom}
+ return {skater,shadeRecesses,parkAssets,sky,cement,road,turf,facadeMap,facadeNormal,feetA,feetB,trunkScan,palmScan,leafPhoto,leafMask,fallenLeaf,fallenMask,bodyParts,stepLight,streetLight,lightFrom,carPack}
 }

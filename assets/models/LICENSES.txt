@@ -1,0 +1,8 @@
+Dallas model packs. Built by scripts/assets/build-models.mjs from the sources below.
+
+cars.glb
+"Generic passenger car pack" by Comrade1280
+https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5
+Creative Commons Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
+Changes: eight of the bodies, moved to their own origin, paint turned neutral with a mask,
+textures packed into atlases, three levels of detail.
