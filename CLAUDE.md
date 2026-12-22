@@ -35,6 +35,9 @@ HUD and the main loop. Everything else lives in `dallas/`, one concern per file:
   `grass.js`, `trees.js`, `furniture.js`, `cars.js`, `far-field.js`, `neighbourhood.js`
 - Rendering: `env.js` (renderer, scene, post targets, SSR/PCSS toggles), `assets.js` (all loading),
   `lighting.js` (sun, sky, haze, skate shadow rig), `park-materials.js`, `skate-finish.js`, `batching.js`
+- Models: `models.js` (loads the GLB packs in `assets/models/`), `lod.js` (distance-based detail; one
+  `BatchedMesh` per material). A module calls `lod.place(model,matrix,{limits,color})`; `dallas.js` builds
+  the batches once and updates the levels every frame
 - Gameplay: `scoring.js`, `camera.js`, `free-camera.js`, `poses.js`; trick logic is shared with `game.js` in `grinds.js`
 
 Rules for these modules:
@@ -44,11 +47,16 @@ Rules for these modules:
   reordering code that calls it changes the scenery, so check with `npm run visual:check`.
 - A new file in `dallas/` needs no allowlist change (`server.mjs` and `build-pages.mjs` take the folder).
 
+Model packs: `node scripts/assets/build-models.mjs <source folder> [cars|palms|street|trees]` rebuilds
+`assets/models/*.glb` from the downloaded originals (three detail levels, textures at most 2K, Meshopt).
+Only add sources whose licence allows redistribution, and list them in `assets/models/LICENSES.txt`.
+
 Checks, run after every change:
 - `npm run check`: `dallas-check` (simulation, traces, shadow rig), `stride-check`, `typecheck`.
   `TRACE_OUT=file node dallas-check.mjs` dumps the simulation traces for a frame-by-frame comparison.
 - `npm run visual:save` before a refactor, `npm run visual:check` after: three deterministic views
   rendered in headless Edge and compared pixel by pixel (Windows only, one Edge at a time).
+- `?view=x,y,z,tx,ty,tz` puts the camera anywhere for a screenshot (combine with `t=3&clean`).
 - Type-check a module with `// @ts-check` on its first line; `tsconfig.json` already includes `dallas/*.js`.
 
 # Claude Code

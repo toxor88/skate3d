@@ -4,6 +4,20 @@
 
 A Dallas pályán csak a korcsolyák jelennek meg. A dallas.js fájlban a `showBody` értéke `false`, így a test modulja és modellje sem töltődik be. A kamera ismét a korcsolyákra fókuszál. A grafikai profilok és felületi effektek a materials.js fájlból érkeznek.
 
+### Környezeti modellek és LOD, 2026. december 23.
+
+Az autók, pálmák, fák, padok, kukák, tűzcsapok, villanyoszlopok, kapcsolószekrények és klímák szkennelt vagy részletesen modellezett GLB-csomagokból érkeznek (assets/models, összesen 9,8 MB). A források és licencek az assets/models/LICENSES.txt fájlban vannak: az autók és a pálmák CC BY 4.0, a többi CC0. A közlekedési táblák az amerikai szabvány arányait követő saját rajzok.
+
+Minden tárgynak három részletességi szintje van. A dallas/lod.js a kamera távolsága alapján vált, 6%-os holtsávval, és anyagonként egyetlen BatchedMesh-ben rajzol. A kamera és az árnyéktérkép tárgyanként vág. A váltási távolság a minőségi profillal skálázódik (Low 0,45, Medium 0,7, High 1, Ultra 1,3, Cinematic 1,8).
+
+| High, 1280 × 720, t=2, követő kamera | Előtte | Utána |
+|---|---:|---:|
+| Rajzolási hívások | 324 | 324 |
+| Háromszögek | 883 155 | 985 088 |
+| Textúrák | 66 | 104 |
+
+Az RX 580 tényleges képkockaideje még hardveres mérést igényel (`?quality=high&profile`).
+
 ### Temporális élsimítás és közvetett fény, 2026. december 22.
 
 A High, Ultra és Cinematic profilokon a teljes HDR utófeldolgozással alapból mindkét effekt aktív. A felső választó azonnal vált a négy kombináció között. Az MSAA önmagában a korábbi beállítás, az új módok is megtartják a profil MSAA mintáit. A választás az URL-ben marad meg. A Low, a Medium, az osztott képernyő és a csökkentett utófeldolgozás kihagyja az új effekteket.
