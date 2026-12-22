@@ -1,4 +1,4 @@
-import {readFileSync} from 'node:fs'
+import {readFileSync,writeFileSync} from 'node:fs'
 import {strict as assert} from 'node:assert'
 import * as T from 'three'
 import * as GR from './grinds.js'
@@ -7,6 +7,7 @@ import * as DS from './skate-stride.js'
 import * as PATH from './dallas/path.js'
 import * as SCORING from './dallas/scoring.js'
 import * as CAMERA from './dallas/camera.js'
+import * as FLY from './dallas/free-camera.js'
 
 // Run the actual fixed-step Dallas simulation without a browser or WebGL.
 // Use the markers to avoid loading textures and building the render scene.
@@ -19,13 +20,13 @@ function simulation(path,strideMode='orig'){
  }
  const code=[
   'let onkeydown,onkeyup,onblur;const bodies=null,rollingSpecs=[[],[]],document={querySelector:()=>null},renderer={domElement:{}},camA=new T.PerspectiveCamera(52,1,.03,600),localStorage={getItem:()=>null,setItem:()=>{}},location={search:"?stride='+strideMode+'"};',
-  'const {'+Object.keys(PATH).join(',')+'}=PATH;const {'+Object.keys(SCORING).join(',')+'}=SCORING;const {createFeel}=CAMERA;',
+  'const {'+Object.keys(PATH).join(',')+'}=PATH;const {'+Object.keys(SCORING).join(',')+'}=SCORING;const {createFeel}=CAMERA;const {createFlyCamera}=FLY;',
   part('const {sin,cos,PI','// ---------------------------------------------------------------- renderer'),
   part('// ---------------------------------------------------------------- state','function updateContacts('),
   part('const dtFixed=','if(params.has(\'clean\'))'),
   'return {S,startDemo,advance,reset,driveKey,brakeKey,footPoses,onkeydown,onkeyup,onblur,camA,fly:typeof fly==="undefined"?null:fly,paused:()=>paused}'
  ].join('\n')
- return Function('T','TS','GR','DS','PATH','SCORING','CAMERA',code)(T,TS,GR,DS,PATH,SCORING,CAMERA)
+ return Function('T','TS','GR','DS','PATH','SCORING','CAMERA','FLY',code)(T,TS,GR,DS,PATH,SCORING,CAMERA,FLY)
 }
 function run(path,strideMode='orig'){
  const sim=simulation(path,strideMode),trace=[]
@@ -71,6 +72,8 @@ if(process.argv[2])assert.deepEqual(trace,run(process.argv[2]))
 console.log(trace.length,'simulation frames OK',process.argv[2]?'including baseline comparison':'')
 const videoTrace=run('dallas.js','video')
 console.log(videoTrace.length,'video-stride regression frames OK')
+// TRACE_OUT=file dumps both traces so a refactor can be compared frame by frame against another version.
+if(process.env.TRACE_OUT)writeFileSync(process.env.TRACE_OUT,JSON.stringify([trace,videoTrace]))
 
 // Exercise the real key routing and camera integrator independently of WebGL.
 {
