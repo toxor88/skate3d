@@ -1,1 +1,17 @@
-{"private":true,"scripts":{"start":"node server.mjs","typecheck":"tsc -p tsconfig.json"},"dependencies":{"three":"0.187.0"},"devDependencies":{"@types/three":"0.187.0","typescript":"7.1.2"}}
+{
+  "private": true,
+  "scripts": {
+    "start": "node server.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "visual:save": "node scripts/visual/compare.mjs save",
+    "visual:check": "node scripts/visual/compare.mjs check",
+    "check": "node dallas-check.mjs && node stride-check.mjs && npm run typecheck"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.187.0",
+    "typescript": "7.1.2"
+  }
+}
