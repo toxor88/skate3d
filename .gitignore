@@ -39,3 +39,4 @@ local_refs/
 
 # GitHub Pages build output
 _site/
+*.bundle
