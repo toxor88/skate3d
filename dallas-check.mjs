@@ -138,3 +138,115 @@ for(const name of ['low','medium','high','ultra','cinematic']){
  assert.equal(profile.baseRatio(),canvasRatio)
 }
 console.log('5 quality profiles and adaptive resolution OK')
+
+// Exercise the real temporal pass with a renderer double. GLSL and GPU
+// timings require the separate browser run.
+{
+ const {makeCameraPass}=await import('./materials.js')
+ const camera=new T.PerspectiveCamera(52,16/9,.03,600)
+ const original=camera.projectionMatrix.clone()
+ const scene=new T.Scene(),size=new T.Vector2(800,450)
+ const hdr=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType})
+ let u,jittered,copies=0,disposed=0
+ const renderer={
+  extensions:{has:()=>true},capabilities:{maxSamples:4},
+  setRenderTarget(){},
+  render(object){
+   if(object===scene){
+    camera.updateMatrixWorld()
+    jittered=!original.equals(camera.projectionMatrix)
+   }else u=object.material.uniforms
+  },
+  copyFramebufferToTexture(tex){
+   assert.equal(tex.image.width,size.x)
+   assert.equal(tex.image.height,size.y)
+   assert.equal(tex.type,T.HalfFloatType)
+   copies++
+  }
+ }
+ const pass=makeCameraPass(renderer,scene,camera)
+ function frame(taa,gi,cut,expected,moving=false){
+  pass(hdr,size,{taa,gi,cut,rider:new T.Vector3()})
+  assert.equal(u.reuse.value,expected)
+  assert.equal(u.bounce.value,gi)
+  assert.equal(jittered,moving)
+  assert(Math.abs(u.jitter.value.x*size.x)<.3&&Math.abs(u.jitter.value.y*size.y)<.3)
+  assert(original.equals(camera.projectionMatrix))
+  assert(original.clone().invert().equals(camera.projectionMatrixInverse))
+ }
+ frame(true,true,false,false)
+ u.lastImage.value.addEventListener('dispose',()=>disposed++)
+ for(let i=0;i<8;i++){
+  frame(true,true,false,true)
+  assert(u.lastClip.value.equals(original),'static history must not drift')
+ }
+ camera.position.x+=.1
+ frame(true,true,false,true,true)
+ frame(true,true,false,true)
+ frame(true,false,true,false)
+ size.set(640,360)
+ frame(true,false,false,false)
+ assert.equal(disposed,1)
+ u.lastImage.value.addEventListener('dispose',()=>disposed++)
+ frame(false,true,false,false)
+ assert.equal(disposed,2)
+ assert.equal(u.lastImage.value,null)
+ frame(false,false,false,false)
+ assert.equal(copies,13)
+ frame(true,true,false,false)
+ console.log('Temporal history, camera cuts, resize, effect switching and disposal OK')
+}
+
+// A new canvas starts at 300x150. The very first frame must use the resized viewport.
+{
+ const src=readFileSync('dallas.js','utf8')
+ const resizeCode=src.slice(src.indexOf('const fullHD='),src.indexOf('// A browser resize'))
+ const run=Function('T','renderer','params','qualityLevel','innerWidth','innerHeight',
+  'let resizePending=true; const max=Math.max;'+resizeCode+';resize();return canvasSize.toArray()')
+ const size=new T.Vector2(300,150)
+ const renderer={
+  domElement:{style:{}},getSize:out=>out.copy(size),getPixelRatio:()=>1,
+  setDrawingBufferSize:(w,h)=>size.set(w,h)
+ }
+ for(const [w,h,query,expected] of [
+  [1920,919,'quality=high&stats=&pcss=0&ssr=0',[1920,919]],
+  [960,720,'',[960,720]],
+  [960,720,'profile=lighting&1080p',[1920,1080]]
+ ])assert.deepEqual(run(T,renderer,new URLSearchParams(query),{baseRatio:()=>1},w,h),expected)
+ console.log('Initial viewport, resize and Full HD profile OK')
+}
+
+// Exercise the bundled Three.js chunk (its comments differ from the source).
+{
+ const src=readFileSync('dallas.js','utf8')
+ const chunk=T.ShaderChunk.shadowmap_pars_fragment
+ const shaders={shadowmap_pars_fragment:chunk}
+ Function('T',src.slice(src.indexOf('const chunk=T.ShaderChunk.shadowmap'),src.indexOf('const lighting=')))({ShaderChunk:shaders})
+ const code=shaders.shadowmap_pars_fragment
+ assert(code.includes('vec2 dallasShadowTap'))
+ assert(!code.slice(code.indexOf('vec2 dallasShadowTap'),code.indexOf('shadow=1.-covered/12.')).includes('gl_FragCoord'))
+ const sunDir=new T.Vector3(1,.216,.065).normalize()
+ const sun=new T.DirectionalLight(),camA=new T.PerspectiveCamera(),camB=camA.clone()
+ const chunks={lights_fragment_begin:T.ShaderChunk.lights_fragment_begin}
+ const {detail,followShadow,isolateSkates}=Function('T','qualityLevel','sunDir','sun','camA','camB','scene',
+  src.slice(src.indexOf('const skateMapSize='),src.indexOf('// ---------------------------------------------------------------- materials'))+';return {detail,followShadow,isolateSkates}')(
+  {...T,ShaderChunk:chunks},{samples:2,detail:0},sunDir,sun,camA,camB,new T.Scene())
+ assert.equal(detail.shadow.mapSize.x,1024)
+ assert(chunks.lights_fragment_begin.includes('directionalShadowMap[ 1 ]'))
+ const boot=new T.Mesh()
+ boot.castShadow=true
+ isolateSkates([boot])
+ assert(boot.layers.test(camA.layers)&&boot.layers.test(camB.layers))
+ assert(!boot.layers.test(sun.shadow.camera.layers)&&boot.layers.test(detail.shadow.camera.layers))
+ assert(!new T.Mesh().layers.test(detail.shadow.camera.layers))
+ let reference
+ for(const d of [0,.001,.004,.015,8.4]){
+  followShadow(d,1,d*.4)
+  detail.updateMatrixWorld();detail.target.updateMatrixWorld()
+  detail.shadow.updateMatrices(detail)
+  const uv=new T.Vector3(d+.12,1.08,d*.4).applyMatrix4(detail.shadow.matrix)
+  reference??=uv
+  assert(uv.distanceTo(reference)<1e-10)
+ }
+ console.log('PCSS, separate skate shadow layer and continuous tracking OK')
+}

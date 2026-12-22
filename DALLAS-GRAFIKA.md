@@ -4,9 +4,46 @@
 
 A Dallas pályán csak a korcsolyák jelennek meg. A dallas.js fájlban a `showBody` értéke `false`, így a test modulja és modellje sem töltődik be. A kamera ismét a korcsolyákra fókuszál. A grafikai profilok és felületi effektek a materials.js fájlból érkeznek.
 
+### Temporális élsimítás és közvetett fény, 2026. december 22.
+
+A High, Ultra és Cinematic profilokon a teljes HDR utófeldolgozással alapból mindkét effekt aktív. A felső választó azonnal vált a négy kombináció között. Az MSAA önmagában a korábbi beállítás, az új módok is megtartják a profil MSAA mintáit. A választás az URL-ben marad meg. A Low, a Medium, az osztott képernyő és a csökkentett utófeldolgozás kihagyja az új effekteket.
+
+- [Játék időméréssel](http://127.0.0.1:5174/dallas.html?quality=high&stats) a szélességet és magasságot a tényleges belső felbontás szerint mutatja. A GPU ideje simított érték. A 60 FPS időkerete 16,67 ms a teljes képkockára.
+- [Azonos nézetű összehasonlító mérés](http://127.0.0.1:5174/dallas.html?quality=high&profile&t=3) a képkockakorlát és adaptív felbontás nélkül, rögzített kamerával fut. A mérési szakaszok egyenként legalább tíz képkockányi és legalább egy másodperces bemelegítést és két másodperc mérést tartalmaz. A monitor frissítése a képkockaidőt továbbra is korlátozza. A GPU oszlop aszinkron WebGL-időmérésből származik, támogatás vagy elegendő minta hiányában n/a jelenik meg.
+- [A galéria](http://127.0.0.1:5174/renders/dallas-review/index.html) első két képpárja High módban, 800 × 450 képponton készült a korábbi MSAA képpel és az új mód hetedik képkockájával. A korábbi nyolc képpár a renders/dallas-review/lighting mappában maradt meg.
+
+Az MSAA mind a négy módban aktív. Az MSAA + SSGI választásával a közvetett fény időbeli élsimítás nélkül is használható. Álló kameránál a TAA nem mozgatja a mintavételi pontokat. Mozgás közben a TAA nyolc pozícióból mintáz, az előző képet a kamera mozgása és a mélység alapján illeszti vissza. A mélységeltérés és a közvetlen szomszédok színtartománya csökkenti a szellemképet. Kameraváltás, effektváltás és átméretezés után az első képkocka friss előzményt indít. A mozgó tárgyakon nincs külön mozgásvektor, ezért a korcsolyák közelében kisebb a korábbi kép súlya. Gyors mozgásnál maradhat vibrálás vagy elmosódás.
+
+Az SSGI a képernyőn látható közeli felületekről becsül egyszeri fényvisszaverődést az AO mélységmintáiból. A képen kívüli és kitakart tárgyak színét nem tudja figyelembe venni. A helyi HDR-térképek továbbra is működnek.
+
+A High rajtkép Full HD-n az előszűrés után 191 hívás és 881 335 háromszög maradt. A textúrák száma 64-ről 65-re nőtt. Az RGBA16F előzmény 15,82 MiB, a JavaScript-heap a harmadik képkockán 111,1 MB volt. A SwiftShader szoftveres teszt időzítője 4574 ms körüli értéket jelzett. Ez nem alkalmas a Radeon RX 580 sebességének becslésére.
+
+A böngészős próbában mind a négy módot, a demó mozgását és a kameraváltást ellenőriztem. A WebGL nem jelzett hibát. A dallas-check.mjs külön ellenőrzi a vetítés visszaállítását, a képelőzmény törlését és felszabadítását. Az összesítő táblázat számításait szimulált időadatokkal teszteltem.
+
+### Helyi megvilágítás és lakóházak, 2026. december 22.
+
+Az összehasonlítás harmadik–hatodik képpárja a megvilágítást és homlokzatokat mutatja. A lakóházakat azonos szabadkamerás helyzetből rögzítettem (−31, 8, −14), a célpont (−47, 8, −11). A másik három nézet a demó azonos időpontjából készült.
+
+A két 1024 × 512 képpontos statikus HDR-panoráma a parkban és az utcán készült. Medium fokozattól az acél, a beton és az üveg helyi fényt kap. A Low az eredeti égboltot használja. A lépcsőfokok belső sarkainál a távolság szabályozza az árnyékolást és a visszaverődő fény meleg árnyalatát. High fokozattól a sín a két mozgó korcsolya egyszerűsített formáját is tükrözi.
+
+A panorámák a felvétel helyéhez kötöttek. A teljes jelenet tükröződése és a közvetett fény nem frissül képkockánként. Az ablakok mögötti szobák mélységét a nézőpont alapján számolja a shader. A homlokzat új elemei nem kapnak ütközési geometriát.
+
+A bake-dallas-light.js segédfüggvényt a statikus geometria összevonása után, a makeFlock deklarációja előtt futtattam, kikapcsolt helyi fénytérképekkel. A `bakeParkLight(T,scene,renderer,railPoint,rails,railTop,railSteel)` hívás rail és street mezőjét Base64-dekódolva kapjuk a két HDR-fájlt.
+
+| High, 960 × 540 | Első képkocka hívásai előtte → utána | Háromszögek előtte → utána |
+|---|---:|---:|
+| Lakóházak | 163 → 206 | 566 993 → 575 251 |
+| Korlát, 4,5 s | 213 → 299 | 865 981 → 875 917 |
+| Topsoul, 4 s | 214 → 300 | 869 781 → 879 717 |
+| Korcsolya, 2 s | 214 → 257 | 782 029 → 790 287 |
+
+Az első képkocka tartalmazza a környezeti térképek előszűrését. Full HD, High, álló rajtkép mellett a harmadik képkocka 191 hívást és 881 335 háromszöget igényelt, 82 geometriával és 64 textúrával. A Chrome SwiftShader 12 képkockaköz alatt 0,32 FPS-t ért el, a JavaScript-heap a végén 95,7 MB volt. Az RX 580 8 GB tényleges videomemória-használata és a 60 FPS-es cél még hardveres mérést igényel.
+
+A dallas-check.mjs tesztben 2981 fizikai és 2981 hajtási lépés egyezett, valamint a szabad kamera és az öt minőségi profil tesztje is sikerült. A nyolc képpár mindkét oldala betöltődött.
+
 ### Park és lombárnyék, 2026. december 21.
 
-Az [összehasonlítás](http://127.0.0.1:5174/renders/dallas-review/index.html) első három nézete mutatja a mostani változásokat. A többi öt a korábbi utcafelújítást dokumentálja.
+Az összehasonlítás utolsó két képpárja a parkfelújítást mutatja. A teljes korábbi galéria a renders/dallas-review/park könyvtárban maradt meg.
 
 A rézsűre a Poly Haven Rock 09, Shrub 02 és Grass Bermuda 01 modelljei kerültek. Az új hét helyi textúra összesen 2 527 616 bájt. A sziklák és a növények ismétlődő geometriáját a GPU példányosítja. A lejtés a terep helyi magasságkülönbségéből származik. Az új objektumok kizárólag látványelemek. High és magasabb fokozaton a lomb egy része a levéltextúra alakjának megfelelően vet árnyékot. Low és Medium továbbra is egyszerűsített árnyékot használ. A lomb mozgása és a ritkított árnyékot vető geometria között lehet kisebb eltérés.
 
@@ -90,3 +127,10 @@ A mérés Chrome és ANGLE SwiftShader alatt, a demó 0. másodpercénél megál
 A 4., 5., 6. és 7. kamera képei azonos helyzetből és azonos demóidőben készültek. Az 1., 2., 3. és 0. kamera új kivágást kapott. Az összehasonlító oldal jelzi a profilokat és a felbontási eltérést. Mind a 16 kép betöltését ellenőriztem.
 
 A test és a ruházat procedurális, az arc és a kesztyű alapja MakeHuman. Nincs teljes ruhaszimuláció vagy mozgásrögzített animáció. Szélsőséges pózokban maradhat áthatás. A világítás HDR égboltot, környezeti fényt, képernyőtérben számolt takarást és árnyéktérképeket használ. A tükröződés a környezetből származik. Nincs valós idejű teljes globális megvilágítás, jelenetszintű sugárkövetés, temporális élsimítás, mozgáselmosás vagy filmes mélységélesség. Az autók, fák és épületek továbbra is részben egyszerűsített modellek. A forrásokat az assets/SOURCES.txt, a korcsolya külön licencét az Aeon60_LICENSE_ATTRIBUTION.txt tartalmazza.
+
+
+## SSR és PCSS
+
+A fejléc két kapcsolója alapból ki van kapcsolva. Az ssr=1 a High, Ultra és Cinematic profil teljes HDR utómunkájával használható. A fémek és üvegfelületek érdessége a köztes kép alfa csatornájába kerül. A mélységből számolt felületi normál a keskeny korlát szélén pontatlan lehet. Sikertelen találatnál megmarad az eredeti környezeti fény. A pcss=1 a nap ortografikus árnyéktérképén nyolc mintából becsüli az árnyékvető távolságát, majd tizenkét mintával szűr. Az első váltás shaderfordítással járhat.
+
+A dallas.html?quality=high&profile=lighting&1080p&t=4.5&cam=5 rögzített közeli grindnézetet mér, képkockakorlát és adaptív felbontás nélkül. Az 1080p paraméter elhagyásával az ablakhoz igazodik. A 2026. december 22-i RX 580 mérésben az alap 7,08 ms, csak SSR mellett 7,96 ms, csak PCSS mellett 7,51 ms, együtt 8,45 ms volt az átlagos képkockaidő. Ezek egyetlen kameraállás eredményei.

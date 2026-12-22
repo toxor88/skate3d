@@ -227,13 +227,126 @@ renderer.toneMapping=T.ACESFilmicToneMapping
 renderer.toneMappingExposure=1.04
 renderer.autoClear=false
 const scene=new T.Scene()
-const camA=new T.PerspectiveCamera(52,1,.03,600),camB=camA.clone()
+const camA=new T.PerspectiveCamera(52,1,.12,600),camB=camA.clone()
 const message=document.querySelector('main')
 // Single view: depth-based contact shading + vignette (same pass as the MACBA level).
 const post=qualityLevel.ao?makeCameraPass(renderer,scene,camA,qualityLevel):null
 // Then HDR bloom (bright sky, sun glints on the rail) and a late-afternoon grade:
 // calmer greens, warm highlights, cool shadows, a touch more contrast.
 const hdrOK=renderer.extensions.has('EXT_color_buffer_float')
+const effects={taa:false,gi:false,cut:true,rider:new T.Vector3()}
+const available=hdrOK&&!!qualityLevel.samples&&!params.has('cmp')&&!['ao','none'].includes(params.get('post'))
+const effectMenu=document.createElement('select')
+effectMenu.id='effects'
+effectMenu.title='Temporális élsimítás és képernyőtérből számolt indirekt fény'
+effectMenu.setAttribute('aria-label',effectMenu.title)
+for(const [value,title] of [['both','MSAA + TAA + SSGI'],['taa','MSAA + TAA'],['gi','MSAA + SSGI'],['off','MSAA']]){
+ effectMenu.add(new Option(title,value))
+}
+function setEffects(taa,gi){
+ effects.taa=available&&taa
+ effects.gi=available&&gi
+ effects.cut=true
+ effectMenu.value=effects.taa?(effects.gi?'both':'taa'):(effects.gi?'gi':'off')
+}
+setEffects(params.get('taa')!=='0',params.get('gi')!=='0')
+if(available){
+ document.querySelector('header').append(effectMenu)
+ effectMenu.onchange=()=>{
+  const mode=effectMenu.value
+  setEffects(mode==='both'||mode==='taa',mode==='both'||mode==='gi')
+  const url=new URL(location.href)
+  url.searchParams.set('taa',Number(effects.taa))
+  url.searchParams.set('gi',Number(effects.gi))
+  history.replaceState(null,'',url)
+  effectMenu.blur()
+ }
+}
+// BasicShadowMap exposes unfiltered depth. Keep the hardware PCF path intact
+// when disabled. Dallas uses only orthographic directional shadow cameras.
+const chunk=T.ShaderChunk.shadowmap_pars_fragment
+const basic=/float depth = texture2D\( shadowMap, shadowCoord.xy \).r;[\s\S]*?#endif/
+const basicBranch=chunk.lastIndexOf('float getShadow(',chunk.search(basic))
+if(!basic.test(chunk)||basicBranch<0)throw Error('Three.js shadow shader changed')
+// Interpolate comparison results, never raw depths across silhouettes.
+// Return covered fraction and its weighted blocker distance together.
+const shadowFilter=`
+ vec2 dallasShadowTap(sampler2D depths,vec2 uv,vec2 size,float receiver){
+  vec2 p=uv*size-.5;
+  vec2 f=fract(p);
+  vec2 centre=(floor(p)+.5)/size;
+  vec2 stepUV=1./size;
+  vec4 gap=receiver-vec4(
+   textureLod(depths,centre,0.).r,
+   textureLod(depths,centre+vec2(stepUV.x,0.),0.).r,
+   textureLod(depths,centre+vec2(0.,stepUV.y),0.).r,
+   textureLod(depths,centre+stepUV,0.).r);
+  vec4 weights=vec4(1.-f.x,f.x,1.-f.x,f.x)*vec4(1.-f.y,1.-f.y,f.y,f.y);
+  vec4 covered=weights*smoothstep(vec4(0.),vec4(.00004),gap);
+  return vec2(dot(covered,vec4(1.)),dot(covered,gap));
+ }
+`
+T.ShaderChunk.shadowmap_pars_fragment=chunk.slice(0,basicBranch)+shadowFilter+chunk.slice(basicBranch).replace(basic,`
+ float receiver=shadowCoord.z;
+ bool closeMap=shadowRadius<1.5;
+ vec2 span=closeMap?vec2(3.2):vec2(48.,44.);
+ float depthRange=closeMap?15.9:89.;
+ vec2 texel=1./shadowMapSize;
+ float search=closeMap?.012:.087;
+ // Fixed orientation in light space, independent of screen pixels and TAA.
+ vec2 dir=vec2(1.,0.);
+ mat2 turn=mat2(-.73737,.67549,-.67549,-.73737);
+ vec2 blockers=vec2(0.);
+ for(int i=0;i<8;i++){
+  float r=float(i)/7.;
+  blockers+=dallasShadowTap(shadowMap,shadowCoord.xy+dir*r*r*search/span,shadowMapSize,receiver);
+  dir=turn*dir;
+ }
+ if(blockers.x>0.){
+  float separation=depthRange*blockers.y/max(blockers.x,.25);
+  vec2 radius=min(vec2(search)/span,.6*texel+separation*.009/span);
+  float covered=0.;
+  for(int i=0;i<12;i++){
+   vec2 offset=dir*sqrt((float(i)+.5)/12.)*radius;
+   covered+=dallasShadowTap(shadowMap,shadowCoord.xy+offset,shadowMapSize,receiver).x;
+   dir=turn*dir;
+  }
+  shadow=1.-covered/12.;
+ }
+`)
+// A fixed PCF disk also keeps the default path independent of screen noise.
+T.ShaderChunk.shadowmap_pars_fragment=T.ShaderChunk.shadowmap_pars_fragment.replace(
+ 'float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2;', 'float phi = 0.785398;')
+const lighting=document.createElement('div')
+lighting.id='lighting'
+const ssrEnabled={value:false}
+function toggle(name,title,enabled){
+ const label=document.createElement('label'),input=document.createElement('input')
+ input.type='checkbox'
+ input.disabled=!enabled
+ label.title=title
+ label.append(input,name.toUpperCase())
+ lighting.append(label)
+ input.onchange=()=>{
+  setLighting(ssrBox.checked,pcssBox.checked)
+  const url=new URL(location.href)
+  url.searchParams.set(name,Number(input.checked))
+  history.replaceState(null,'',url)
+  input.blur()
+ }
+ return input
+}
+const ssrBox=toggle('ssr',available?'Valós idejű tükröződések':'Magas vagy jobb minőség és HDR utómunka szükséges',available)
+const pcssBox=toggle('pcss','Távolsággal lágyuló árnyékok',true)
+function setLighting(ssr,pcss){
+ ssrEnabled.value=effects.ssr=ssrBox.checked=available&&ssr
+ pcssBox.checked=pcss
+ effects.cut=true
+ const type=pcss?T.BasicShadowMap:T.PCFShadowMap
+ renderer.shadowMap.type=type
+}
+setLighting(params.get('ssr')==='1',params.get('pcss')==='1')
+document.querySelector('header').append(lighting)
 const hdr=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false})
 const bloom=new UnrealBloomPass(new T.Vector2(1,1),.145,.55,1.24)
 // Limit the energy dispersed by sharp metal highlights without clipping the HDR scene.
@@ -275,7 +388,10 @@ function renderPost(){
  internalSize.set(max(1,Math.floor(bufferSize.x*scale)),max(1,Math.floor(bufferSize.y*scale)))
  if(!qualityLevel.samples||postMode==='ao')return post(null,internalSize)
  if(hdr.width!==internalSize.x||hdr.height!==internalSize.y){hdr.setSize(internalSize.x,internalSize.y);bloom.setSize(internalSize.x,internalSize.y)}
- post(hdr,internalSize)
+ effects.cut=effects.cut||camInit
+ effects.rider.set(S.x,S.y+.14,S.z)
+ post(hdr,internalSize,effects)
+ effects.cut=false
  bloom.render(renderer,null,hdr,0,false)
  renderer.setRenderTarget(null)
  renderer.render(gradeQuad,screenCam)
@@ -362,6 +478,17 @@ async function parkLibrary(){
  ])
 }
 const parkAssets=parkLibrary().catch(e=>{console.warn('Park scan fallback',e);return []})
+// Static incident light from the actual park. Standard materials share Three's
+// prefiltered environment cache. Low keeps the existing sky-only path.
+async function localLight(name){
+ if(qualityLevel.name==='low')return null
+ try{
+  const map=await new HDRLoader().loadAsync('./assets/dallas_'+name+'.hdr')
+  map.mapping=T.EquirectangularReflectionMapping
+  return map
+ }catch(error){console.warn('Local lighting unavailable',name,error);return null}
+}
+const probes=Promise.all([localLight('rail'),localLight('street')])
 const [sky,cement,road,turf,facadeMap,facadeNormal,feetA,feetB,trunkScan,palmScan,leafPhoto,leafMask,fallenLeaf,fallenMask,bodyParts]=await Promise.all([
  new HDRLoader().loadAsync('./assets/qwantani_sunset_puresky_hdri_2k.hdr'),
  scan('brushed_concrete',2.5,true),scan('asphalt_02',3.3,true),scan('leafy_grass',2),
@@ -372,6 +499,11 @@ const [sky,cement,road,turf,facadeMap,facadeNormal,feetA,feetB,trunkScan,palmSca
  tex.loadAsync('./assets/island_tree_01_leaves_diff_1k.jpg'),tex.loadAsync('./assets/island_tree_01_leaves_alpha_1k.jpg'),skater?.anatomy()
 ]).catch(e=>{message.textContent='A pálya betöltése nem sikerült.';throw e})
 sky.mapping=T.EquirectangularReflectionMapping
+const [stepLight,streetLight]=await probes
+function lightFrom(mat,map,intensity){
+ if(map){mat.envMap=map;mat.envMapIntensity=intensity}
+ return mat
+}
 fallenLeaf.colorSpace=T.SRGBColorSpace
 fallenLeaf.anisotropy=fallenMask.anisotropy=aniso
 // Dallas skate finish. All masks use the FBX's local Z-up coordinates in mm.
@@ -679,14 +811,47 @@ sun.shadow.bias=-.0002
 sun.shadow.normalBias=.012
 sun.shadow.radius=2.1
 scene.add(sun,sun.target,new T.HemisphereLight(0xc2dcff,0xd4ae90,.81))
-// Tight shadow that follows the skates so the boots shadow the rail.
-const detail=new T.DirectionalLight(0xffc798,.35)
-detail.castShadow=!!qualityLevel.detail
-Object.assign(detail.shadow.camera,{left:-1.6,right:1.6,top:1.6,bottom:-1.6,near:.1,far:16})
-detail.shadow.mapSize.setScalar(qualityLevel.detail||1)
-detail.shadow.bias=-.00008
-detail.shadow.normalBias=.004
-if(qualityLevel.detail)scene.add(detail,detail.target)
+// Isolate the moving skates from the static park. Layer 3 is visible to
+// both player cameras and only the narrow shadow camera, never the park map.
+const skateMapSize=qualityLevel.detail||(qualityLevel.samples?1024:0)
+const detail=new T.DirectionalLight(0xffc798,0)
+function followShadow(x,y,z){
+ // No snapping here. Only the skates cast into this map, so its origin
+ // must translate continuously with them, even for sub-texel motion.
+ const centre=detail.target.position.set(x,y,z)
+ detail.position.copy(centre).addScaledVector(sunDir,6)
+}
+function isolateSkates(feet){
+ for(const foot of feet)foot.traverse(mesh=>{
+  if(mesh.isMesh&&mesh.castShadow)mesh.layers.set(3)
+ })
+}
+if(skateMapSize){
+ camA.layers.enable(3);camB.layers.enable(3)
+ sun.shadow.camera.layers.enable(2)
+ detail.castShadow=true
+ detail.shadow.camera.layers.set(3)
+ Object.assign(detail.shadow.camera,{left:-1.6,right:1.6,top:1.6,bottom:-1.6,near:.1,far:16})
+ detail.shadow.mapSize.setScalar(skateMapSize)
+ detail.shadow.bias=-.00008
+ detail.shadow.normalBias=.002
+ detail.shadow.radius=1.2
+ scene.add(detail,detail.target)
+ // Both maps describe the same sun. Combine their visibility before the
+ // BRDF, with no second light contribution or duplicate skate silhouette.
+ const lights=T.ShaderChunk.lights_fragment_begin
+ const dirShadow=lights.split('\n').find(line=>line.includes('getShadow( directionalShadowMap[ i ]'))
+ if(!dirShadow)throw Error('Three.js directional lighting changed')
+ T.ShaderChunk.lights_fragment_begin=lights.replace(dirShadow,line=>`
+  #if UNROLLED_LOOP_INDEX == 0
+   ${line}
+   #if NUM_DIR_LIGHT_SHADOWS == 2
+    directionalLightShadow=directionalLightShadows[1];
+    ${line.replaceAll('[ i ]','[ 1 ]')}
+   #endif
+  #endif
+ `)
+}
 
 // ---------------------------------------------------------------- materials
 function canvasTexture(w,h,paint){
@@ -852,6 +1017,8 @@ paint.onBeforeCompile=sh=>{
 }
 const fence=new T.MeshStandardMaterial({color:0x60686e,metalness:.72,roughness:.48})
 const railSteel=railFinish()
+lightFrom(railSteel,stepLight,1.08)
+lightFrom(fence,stepLight,.82)
 // Extend railFinish's longitudinal coordinate across consecutive instances.
 // The two rails run monotonically along X, with matching local cross sections.
 const finishTube=railSteel.onBeforeCompile
@@ -868,6 +1035,7 @@ function updateRailContact(feet){
 railSteel.onBeforeCompile=shader=>{
  finishTube(shader)
  shader.uniforms.soleEnds=soleEnds
+ shader.uniforms.liveReflection=ssrEnabled
  shader.vertexShader='varying vec3 railWorld;\n'+shader.vertexShader.replace('localRail=position;',`
   localRail=position;
   vec4 railPoint=vec4(position,1.);
@@ -880,14 +1048,34 @@ railSteel.onBeforeCompile=shader=>{
  shader.fragmentShader=`
   varying vec3 railWorld;
   uniform vec3 soleEnds[4];
+  uniform bool liveReflection;
   float soleDistance(vec3 a,vec3 b){
    vec3 axis=b-a, p=railWorld-a;
    return length(p-axis*clamp(dot(p,axis)/max(dot(axis,axis),.00001),0.,1.));
+  }
+  // Closest approach of a reflected ray to the moving shell centreline.
+  float shellReflection(vec3 ray,vec3 a,vec3 b,float blur){
+   vec3 axis=b-a,p=a-railWorld+vec3(0.,.062,0.);
+   vec3 side=axis-ray*dot(axis,ray);
+   float t=clamp(-dot(side,p)/max(.00001,dot(side,side)),0.,1.);
+   vec3 delta=p+t*axis;
+   float d=dot(delta,ray);
+   float edge=.008+abs(d)*blur*blur;
+   return smoothstep(.015,.07,d)*(1.-smoothstep(.38,1.12,d))*
+    (1.-smoothstep(.05-edge,.05+edge,length(delta-d*ray)));
   }
  `+shader.fragmentShader.replace('#include <aomap_fragment>',`
   #include <aomap_fragment>
   float gap=min(soleDistance(soleEnds[0],soleEnds[1]),soleDistance(soleEnds[2],soleEnds[3]));
   float contact=1.-smoothstep(.028,.115,gap);
+  ${qualityLevel.samples?`
+  if(!liveReflection&&gap<1.22){
+   vec3 ray=reflect(normalize(railWorld-cameraPosition),normalize(normal*mat3(viewMatrix)));
+   float boot=max(shellReflection(ray,soleEnds[0],soleEnds[1],roughnessFactor),
+                  shellReflection(ray,soleEnds[2],soleEnds[3],roughnessFactor));
+   reflectedLight.indirectSpecular=mix(reflectedLight.indirectSpecular,
+     vec3(.34,.32,.29)*diffuseColor.rgb,boot*.78*(1.-roughnessFactor));
+  }`:''}
   reflectedLight.indirectDiffuse*=1.-.64*contact;
   reflectedLight.indirectSpecular*=1.-.78*contact;
   reflectedLight.directSpecular*=1.-.5*contact;
@@ -959,13 +1147,25 @@ function sList(a,b,step=.1){
 // Flat-shaded triangles; each face is wound to point away from the solid.
 function band(a,b,n0,n1,top,bot,step=.1,out={pos:[],uv:[]}){
  const S=sList(a,b,step)
- const P=(s,n,y)=>{const [x,z]=toWorld(s,n);return new T.Vector3(x,y,z)}
+ const P=(s,n,y)=>{
+  const [x,z]=toWorld(s,n),v=new T.Vector3(x,y,z)
+  v.run=s;v.offset=n
+  return v
+ }
  const e1=new T.Vector3(),e2=new T.Vector3()
  function quad(p,q,r,t,dir,uvs){
   e1.subVectors(q,p);e2.subVectors(r,p)
   const flip=e1.cross(e2).dot(dir)<0
   const tri=flip?[p,r,q,p,t,r]:[p,q,r,p,r,t],tuv=flip?[0,2,1,0,3,2]:[0,1,2,0,2,3]
-  for(const v of tri)out.pos.push(v.x,v.y,v.z)
+  for(const v of tri){
+   out.pos.push(v.x,v.y,v.z)
+   if(out.corners){
+    // On the horizontal tread measure distance from the riser. On its
+    // front face measure height above the following tread.
+    const corner=dir.y>0?v.run-a:dir.y===0&&v.run===b?v.y-top(b)+RISE:2
+    out.corners.push(v.offset,corner)
+   }
+  }
   for(const i of tuv)out.uv.push(...uvs[i])
  }
  const dirAt=s=>{const f=phi(s);return [new T.Vector3(cos(f),0,sin(f)),new T.Vector3(-sin(f),0,cos(f))]}
@@ -984,10 +1184,35 @@ function band(a,b,n0,n1,top,bot,step=.1,out={pos:[],uv:[]}){
  }
  return out
 }
+// One-bounce approximation for the concave step and wall joints. Affect
+// indirect light only, leaving the directional shadow test intact.
+function stairLight(base){
+ const mat=lightFrom(base.clone(),stepLight,.82)
+ mat.customProgramCacheKey=()=>base===paint?'stair-paint':'stair-cement'
+ mat.onBeforeCompile=sh=>{
+  base.onBeforeCompile(sh)
+  sh.vertexShader='attribute vec2 corner; varying vec2 stairEdge;\n'+sh.vertexShader.replace('#include <begin_vertex>',`
+   #include <begin_vertex>
+   stairEdge=corner;
+  `)
+  sh.fragmentShader='varying vec2 stairEdge;\n'+sh.fragmentShader.replace('#include <aomap_fragment>',`
+   #include <aomap_fragment>
+   float toWall=max(0.,${STAIR_HALF}-abs(stairEdge.x));
+   float toStep=max(0.,stairEdge.y);
+   float ambient=(1.-.56*exp(-toWall*7.))*(1.-.52*exp(-toStep*18.));
+   reflectedLight.indirectDiffuse*=ambient;
+   reflectedLight.indirectSpecular*=ambient;
+   reflectedLight.indirectDiffuse+=ambient*diffuseColor.rgb*
+    (vec3(.084,.048,.017)*exp(-toStep*5.)+vec3(.046,.032,.02)*exp(-toWall*3.));
+  `)
+ }
+ return mat
+}
 function bandMesh(data,mat,shadow=true){
  const g=new T.BufferGeometry()
  g.setAttribute('position',new T.Float32BufferAttribute(data.pos,3))
  g.setAttribute('uv',new T.Float32BufferAttribute(data.uv,2))
+ if(data.corners)g.setAttribute('corner',new T.Float32BufferAttribute(data.corners,2))
  g.computeVertexNormals()
  return add(g,mat,shadow)
 }
@@ -1039,6 +1264,7 @@ function retainingWalls(postLocations){
  geo.setAttribute('color',new T.Float32BufferAttribute(shade,3))
  geo.computeVertexNormals()
  const cap=new T.MeshStandardMaterial({...cement,vertexColors:true,normalScale:new T.Vector2(.83,.83),roughness:.96})
+ lightFrom(cap,stepLight,1.14)
  cap.onBeforeCompile=sh=>{
   sh.uniforms.wearField=hardWear
   sh.uniforms.abrasion={value:getAbrasion()}
@@ -1079,7 +1305,7 @@ function topBox(s0,s1,y0,y1,n0,n1){
 }
 {
  // treads (each one follows the curve) and the worn yellow nosing paint
- const steps={pos:[],uv:[]},strips={pos:[],uv:[]}
+ const steps={pos:[],uv:[],corners:[]},strips={pos:[],uv:[]}
  const tread=(s0,s1,y)=>band(s0,s1,-STAIR_HALF,STAIR_HALF,()=>y,()=>y-1.4,.12,steps)
  for(let k=0;k<NA-1;k++)tread(k*RUN,(k+1)*RUN,H-RISE*(k+1))
  tread((NA-1)*RUN,B0,YL)
@@ -1092,7 +1318,7 @@ function topBox(s0,s1,y0,y1,n0,n1){
  }
  for(let k=0;k<NA;k++)nose(k*RUN)
  for(let k=0;k<NB;k++)nose(B0+k*RUN)
- bandMesh(steps,concrete)
+ bandMesh(steps,stairLight(concrete))
  bandMesh(strips,paint,false).receiveShadow=true
  // Fence: 33 mm top tube (same radius as the MACBA rail, so the contact fit carries over),
  // four lower bars (as in the reference photo), posts. The top tube is short cylinders so railFinish keeps its crown on top.
@@ -1212,8 +1438,8 @@ function topBox(s0,s1,y0,y1,n0,n1){
    const [x,z]=roadPoint(a,8.48)
    covers.push(new T.CircleGeometry(.37,40).rotateX(-PI/2).translate(x,H-.002,z))
   }
-  add(mergeGeometries(covers),new T.MeshStandardMaterial({map:iron,bumpMap:iron,bumpScale:.004,metalness:.58,roughness:.64,color:0xa9a8a6}),false).receiveShadow=true
-  add(mergeGeometries(seams),new T.MeshLambertMaterial({color:0x544d46}),false).receiveShadow=true
+  add(mergeGeometries(covers),new T.MeshStandardMaterial({polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,map:iron,bumpMap:iron,bumpScale:.004,metalness:.58,roughness:.64,color:0xa9a8a6}),false).receiveShadow=true
+  add(mergeGeometries(seams),new T.MeshLambertMaterial({color:0x544d46,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),false).receiveShadow=true
   add(mergeGeometries(studs),new T.MeshStandardMaterial({color:0xffae28,emissive:0x743500,roughness:.26}),false).receiveShadow=true
  }
  }
@@ -2132,18 +2358,25 @@ function neighbourhood(){
  const metal=0x34363a,frame=0xada99d
  function apartments(x,z,y,turn,bays,levels,stucco,roof){
   const pitch=3.36,w=bays*pitch,h=levels*3.06,depth=10.4
-  function part(u,v,d,sx,sy,sz,col,tilt=0,group=masonry){
+  function part(u,v,d,sx,sy,sz,col,tilt=0,group=masonry,finish=0){
    o.position.set(x+u*cos(turn)+d*sin(turn),y+v,z-u*sin(turn)+d*cos(turn))
    o.rotation.set(tilt,turn,0,'YXZ')
    o.scale.set(sx,sy,sz)
    o.updateMatrix()
-   group.push([o.matrix.clone(),new T.Color(col)])
+   group.push([o.matrix.clone(),new T.Color(col),finish])
   }
-  part(0,(h-5)*.5,-depth*.5,w,h+5,depth,stucco)
+  part(0,(h-5)*.5,-depth*.5,w,h+5,depth,stucco,0,masonry,1)
+  for(let f=1;f<levels;f++){
+   part(0,3.06*f-.11,.048,w,.105,.15,0x948574)
+   part(0,3.06*f,.056,w,.105,.18,stucco)
+  }
   part(0,.27,.09,w,.54,.2,0x897e70)
   for(const side of [-1,1]){
    part(side*(w*.5-.19),h*.5,.1,.38,h,.32,0xc0ad98)
    part(side*(w*.5-.48),h*.5,.16,.085,h,.13,0x67594b)
+   const pipe=side*(w*.5-.35)
+   part(pipe,h*.5,.315,.095,h,.097,0x857867)
+   for(let f=0;f<levels;f++)part(pipe,.74+3.06*f,.32,.128,.045,.122,metal)
    for(let j=0;j<levels;j++)for(const dz of [-2.7,-7.3]){
     part(side*(w*.5+.053),j*3.06+1.62,dz,.12,1.48,1.39,frame)
     part(side*(w*.5+.12),j*3.06+1.62,dz,.03,1.37,1.29,0x3b4146,0,windows)
@@ -2153,7 +2386,7 @@ function neighbourhood(){
   part(0,h,-depth*.5,w+.94,.23,depth+.86,0x47372d)
   if(roof){
    for(const side of [-1,1]){
-    part(0,h+.81,-depth*.5+side*2.85,w+1.04,.21,5.94,roof,side*.244)
+    part(0,h+.81,-depth*.5+side*2.85,w+1.04,.21,5.94,roof,side*.244,masonry,2)
     part(0,h+.14,-depth*.5+side*5.69,w+1.14,.18,.18,0x633626)
    }
    part(0,h+1.53,-depth*.5,w+1.05,.23,.31,0x864533)
@@ -2173,10 +2406,13 @@ function neighbourhood(){
     const floor=j*3.06,sy=balcony?2.16:1.43,v=floor+2.38-sy*.5
     part(u,v,.045,2.26,sy+.17,.115,0x514d47)
     part(u,v,.135,2.13,sy,.076,frame)
-    const pane=[0x3a4851,0x49555a,0x5d6668,0x222e35][Math.floor(rnd()*4)]
+    const pane=[0x5a707e,0x737b77,0x8e8d7f,0x334651][Math.floor(rnd()*4)]
     part(u,v,.178,2.03,sy-.11,.023,pane,0,windows)
-    const blind=.08+(.04+rnd()**2*.81)*sy
-    part(u,v+sy*.5-blind*.5,.196,2.01,blind,.02,rnd()<.6?0x8e8677:0x575955)
+    const blind=.08+(.04+rnd()**2*.67)*sy
+    part(u,v+sy*.5-blind*.5,.196,2.01,blind,.02,rnd()<.6?0xafa692:0x7b7e76,0,masonry,3)
+    part(u,v+sy*.5-blind,.21,2.02,.024,.032,0x534e49)
+    part(u,v+sy*.5+.09,.145,2.34,.096,.32,frame)
+    for(const side of [-1,1])part(u+side*1.092,v,.117,.086,sy,.27,frame)
     part(u,v,.214,.062,sy,.057,frame)
     part(u,v-sy*.5,.146,2.28,.105,.32,frame)
     if(!balcony)continue
@@ -2184,7 +2420,14 @@ function neighbourhood(){
     part(u,floor+1.08,1.41,2.84,.069,.056,metal)
     part(u,floor+.24,1.41,2.84,.05,.05,metal)
     for(let k=-5;k<=5;k++)part(u+k*.246,floor+.65,1.41,.039,.86,.036,metal)
-    if(rnd()<.6)part(u+.8,floor+.41,.98,.44,.53,.42,0x78442f)
+    if(rnd()<.6){
+     part(u+.8,floor+.41,.98,.44,.53,.42,0x78442f)
+     part(u+.8,floor+.68,.98,.51,.08,.49,0x985e42)
+     for(let k=0;k<8;k++){
+      const a=k*2.4+i
+      part(u+.8+.145*cos(a),floor+.82+.085*sin(3*a),.98+.13*sin(a),.052,.37,.075,k%2?0x57623e:0x495b2e,.6*sin(a))
+     }
+    }
    }
   }
  }
@@ -2200,12 +2443,85 @@ function neighbourhood(){
  apartments(57,-52,0,0,5,3,0xd7ba93,0x925034)
  function draw(parts,mat){
   const mesh=new T.InstancedMesh(new T.BoxGeometry(),mat,parts.length)
-  parts.forEach(([matrix,c],i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,c)})
+  const finish=new Float32Array(parts.length)
+  parts.forEach(([matrix,c,f],i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,c);finish[i]=f})
+  mesh.geometry.setAttribute('finish',new T.InstancedBufferAttribute(finish,1))
   mesh.computeBoundingSphere()
   scene.add(mesh)
  }
- draw(masonry,new T.MeshLambertMaterial({color:0xe6e1d9}))
- draw(windows,new T.MeshStandardMaterial({metalness:.63,roughness:.22}))
+ const plaster=new T.MeshLambertMaterial({color:0xe6e1d9})
+ plaster.onBeforeCompile=sh=>{
+  sh.uniforms.stone={value:cement.map}
+  sh.vertexShader='attribute float finish; varying vec4 panel; varying vec2 extent;\n'+sh.vertexShader.replace('#include <begin_vertex>',`
+   #include <begin_vertex>
+   vec3 size=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
+   vec3 local=position*size;
+   panel=vec4(local,finish);
+   extent=vec2(size.y*.5-local.y,local.y+size.y*.5-5.);
+  `)
+  sh.fragmentShader='uniform sampler2D stone; varying vec4 panel; varying vec2 extent;\n'+sh.fragmentShader.replace('#include <color_fragment>',`
+   #include <color_fragment>
+   vec2 wallUV=vec2(panel.x+panel.z,panel.y);
+   float grain=texture2D(stone,wallUV*.36).g;
+   float courses=panel.y*24.;
+   float bands=1.-smoothstep(.15,.83,fwidth(courses));
+   if(abs(panel.w-1.)<.25){
+    float wash=texture2D(stone,wallUV*vec2(.21,.042)).g;
+    float eave=exp(-max(0.,extent.x)*1.84);
+    float soil=exp(-max(0.,extent.y)*2.)*(.76+wash);
+    float sill=mod(extent.y,3.06);
+    float recess=exp(-abs(sill-2.44)*8.)*.26+exp(-abs(sill-.84)*11.)*.13;
+    diffuseColor.rgb*=clamp(.72+.5*grain+.5*wash,.72,1.15)*(1.-.48*eave)*(1.-.43*soil)*(1.-recess);
+   }else if(abs(panel.w-2.)<.25){
+    vec2 tile=panel.xz*vec2(4.4,2.84);
+    vec2 fade=1.-smoothstep(vec2(.18),vec2(.85),fwidth(tile));
+    diffuseColor.rgb*=(.86+.15*cos(6.283*tile.x)*fade.x)*(.93+.14*(fract(tile.y)-.5)*fade.y);
+   }else if(panel.w>2.75){
+    diffuseColor.rgb*=.79+.2*bands*sin(courses*6.283);
+   }
+  `)
+ }
+ const glass=lightFrom(new T.MeshStandardMaterial({metalness:.06,roughness:.085}),streetLight,1.15)
+ // Project the eye ray through each pane onto a shallow virtual room.
+ glass.onBeforeCompile=sh=>{
+  sh.vertexShader='varying vec3 roomRay; varying vec2 paneUV; varying float roomSeed;\n'+sh.vertexShader.replace('#include <begin_vertex>',`
+   #include <begin_vertex>
+   vec3 eye=(instanceMatrix*vec4(position,1.)).xyz-cameraPosition;
+   vec3 axis=normalize(abs(normal.x)>.5?instanceMatrix[2].xyz:instanceMatrix[0].xyz);
+   roomRay=vec3(dot(eye,axis),eye.y,abs(dot(eye,normalize(cross(axis,vec3(0.,1.,0.))))));
+   if(abs(normal.x)>.5)roomRay.x*=-sign(normal.x);
+   paneUV=uv;
+   roomSeed=fract(sin(dot(instanceMatrix[3].xyz,vec3(17.7,21.5,8.2)))*1437.55);
+  `)
+  sh.fragmentShader='varying vec3 roomRay; varying vec2 paneUV; varying float roomSeed;\n'+sh.fragmentShader.replace('#include <color_fragment>',`
+   #include <color_fragment>
+   vec2 origin=(paneUV-.5)*vec2(2.,1.5);
+   vec2 slope=roomRay.xy/max(.03,roomRay.z);
+   vec2 bound=(vec2(1.64,1.32)-sign(slope)*origin)/max(abs(slope),vec2(.0001));
+   float depth=min(2.7,min(bound.x,bound.y));
+   vec2 hit=origin+slope*depth;
+   float light=step(.79,roomSeed);
+   float drape=smoothstep(.72,.8,abs(origin.x+.14*slope.x)+.31*roomSeed);
+   float pleat=.68+.18*sin(48.*(origin.x+.14*slope.x));
+   vec3 inside=mix(vec3(.23,.27,.31),vec3(.62,.42,.25),light);
+   inside*=mix(.48,1.,smoothstep(-1.28,.6,hit.y))*(depth<2.7?.65:1.);
+   if(hit.y<-.53&&abs(hit.x-.36)<.83)inside*=.34;
+   diffuseColor.rgb*=mix(inside,vec3(.75,.68,.59)*pleat,drape);
+  `)
+  if(streetLight){
+   sh.uniforms.streetView={value:streetLight}
+   sh.fragmentShader='uniform sampler2D streetView;\n'+sh.fragmentShader.replace('#include <aomap_fragment>',`
+    #include <aomap_fragment>
+    vec3 incoming=-normalize(vViewPosition);
+    vec3 reflected=normalize(reflect(incoming,normal)*mat3(viewMatrix));
+    vec3 street=texture2D(streetView,equirectUv(reflected)).rgb;
+    float edgeLight=pow(1.-clamp(-dot(incoming,normal),0.,1.),5.);
+    reflectedLight.indirectSpecular+=min(street,vec3(1.5))*(.21+.48*edgeLight)*vec3(.74,.89,1.);
+   `)
+  }
+ }
+ draw(masonry,plaster)
+ draw(windows,glass)
 }
 neighbourhood()
 
@@ -2260,6 +2576,32 @@ function makeFlock(){
   vertices.needsUpdate=true
  }
 }
+// Preserve the finish and window shaders, including spatially varying rail wear.
+if(available){
+ const receivers=new Set()
+ scene.traverse(({material:m})=>{
+  if(m?.isMeshStandardMaterial&&!m.transparent&&(m.metalness>=.45||m.roughness<.1))receivers.add(m)
+ })
+ for(const m of receivers){
+  const compile=m.onBeforeCompile,key=m.customProgramCacheKey()
+  m.customProgramCacheKey=()=>key+'-ssr'
+  m.onBeforeCompile=function(shader,r){
+   compile.call(this,shader,r)
+   shader.uniforms.liveReflection=ssrEnabled
+   if(m!==railSteel)shader.fragmentShader='uniform bool liveReflection;\n'+shader.fragmentShader
+   shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+    #include <opaque_fragment>
+    if(liveReflection)gl_FragColor.a=-roughnessFactor;
+   `)
+  }
+ }
+}
+// Smooth cutout edges over MSAA samples as thin leaves cross pixel centres.
+if(hdrOK&&qualityLevel.samples&&renderer.capabilities.maxSamples>1){
+ scene.traverse(m=>{
+  if(m.isMesh&&m.layers.isEnabled(0)&&m.material?.alphaTest>0)m.material.alphaToCoverage=true
+ })
+}
 const updateFlock=makeFlock()
 if(qualityLevel.samples)motes(scene,sunDir,windTime)
 const dust=qualityLevel.ao?landingDust(scene,windTime):null
@@ -2285,7 +2627,10 @@ function prepareContacts(rider,feet){
 const contactsA=prepareContacts(riderA,feetA),contactsB=prepareContacts(riderB,feetB)
 // The Aeon FBX includes fitted hulls. Use them only in low-resolution
 // shadow maps, after fitting the trick poses against the visible boot mesh.
-if(!qualityLevel.samples){
+if(skateMapSize){
+ isolateSkates(feetA)
+ isolateSkates(feetB)
+}else{
  sun.shadow.camera.layers.enable(1)
  for(const foot of [...feetA,...feetB])foot.traverse(mesh=>{
   if(!mesh.isMesh||mesh.material?.transparent)return
@@ -3077,6 +3422,9 @@ flyCanvas.addEventListener('wheel',e=>{
  e.preventDefault();fly.adjustSpeed(-Math.sign(e.deltaY))
 },{passive:false})
 function viewCamera(cam,ver,dt){
+ // Improve distant depth precision without clipping close free-camera views.
+ const near=fly.active?.03:.12
+ if(cam.near!==near){cam.near=near;cam.updateProjectionMatrix();effects.cut=true}
  if(!fly.active)return aimCamera(cam,ver,dt)
  updateRailContact(ver==='orig'?feetA:feetB)
  fly.apply(cam)
@@ -3111,15 +3459,17 @@ function hudText(){
 
 // ---------------------------------------------------------------- loop
 let resizePending=false
+const fullHD=params.get('profile')==='lighting'&&params.has('1080p')
 const canvasSize=new T.Vector2()
 function resize(){
- const w=max(1,innerWidth),h=max(1,innerHeight),ratio=qualityLevel.baseRatio()
+ const w=fullHD?1920:max(1,innerWidth),h=fullHD?1080:max(1,innerHeight),ratio=fullHD?1:qualityLevel.baseRatio()
  renderer.getSize(canvasSize)
  if(canvasSize.x!==w||canvasSize.y!==h||renderer.getPixelRatio()!==ratio){
   renderer.setDrawingBufferSize(w,h,ratio)
+  renderer.getSize(canvasSize) // Use the new logical viewport in this frame, including startup.
  }
- renderer.domElement.style.width=w+'px'
- renderer.domElement.style.height=h+'px'
+ renderer.domElement.style.width=innerWidth+'px'
+ renderer.domElement.style.height=fullHD?innerWidth*9/16+'px':h+'px'
  resizePending=false
 }
 // A browser resize is applied immediately before a new frame, not between frames.
@@ -3178,6 +3528,42 @@ if(params.has('pushTest')){
 }
 // ?stats: frame rate and per-frame renderer counters (all passes, shadows included).
 const stats=params.has('stats')&&{frames:0,since:performance.now(),fps:0,logged:0}
+// Non-blocking GPU timer. Never infer GPU time from the capped frame interval.
+function makeGpuTimer(){
+ const gl=renderer.getContext(),ext=gl.getExtension('EXT_disjoint_timer_query_webgl2')
+ if(!ext)return null
+ let active=null,ms=0,frames=0
+ const queue=[]
+ return {
+  start(){
+   if(gl.getParameter(ext.GPU_DISJOINT_EXT)){
+    while(queue.length)gl.deleteQuery(queue.pop().q)
+    ms=0
+   }
+   while(queue.length&&gl.getQueryParameter(queue[0].q,gl.QUERY_RESULT_AVAILABLE)){
+    const {q,window}=queue.shift(),sample=gl.getQueryParameter(q,gl.QUERY_RESULT)/1e6
+    gl.deleteQuery(q)
+    if(sample>0){
+     ms=ms ? .87*ms+.13*sample : sample
+     if(window){window.sum+=sample;window.count++}
+    }
+   }
+   if(++frames>4&&queue.length<4){
+    active=gl.createQuery()
+    if(active)gl.beginQuery(ext.TIME_ELAPSED_EXT,active)
+   }
+  },
+  end(){
+   if(active){
+    gl.endQuery(ext.TIME_ELAPSED_EXT)
+    queue.push({q:active,window:profile&&profile.mark?profile.gpu:null})
+    active=null
+   }
+   return ms
+  }
+ }
+}
+const gpuTimer=(stats||params.has('profile'))&&makeGpuTimer()
 if(stats)renderer.info.autoReset=false
 // Frame cap: draw only when the target frame time has passed since the last draw.
 // Callbacks arrive on the monitor's refresh, so on 240 Hz this gives 60 fps (every 4th
@@ -3196,19 +3582,51 @@ const tests=[
  ['Lomb nélkül',()=>{foliageMesh.visible=false},()=>{foliageMesh.visible=true}],
  ['Fele ennyi képpont',()=>{renderer.setPixelRatio(renderer.getPixelRatio()*.7071)},()=>resize()]
 ]
-if(profile){camMode=1;document.body.classList.add('clean')}
+if(available){
+ const initial=[effects.taa,effects.gi]
+ const restore=()=>setEffects(...initial)
+ tests.splice(1,0,...[[false,false,'MSAA'],[true,false,'MSAA + TAA'],[false,true,'MSAA + SSGI'],[true,true,'MSAA + TAA + SSGI']]
+  .map(([taa,gi,name])=>[name,()=>setEffects(taa,gi),restore]))
+}
+if(available&&profile){
+ if(params.get('profile')==='lighting')paused=true
+ const initial=[effects.ssr,pcssBox.checked]
+ const modes=[[false,false,'PCF + HDR'],[true,false,'SSR'],[false,true,'PCSS'],[true,true,'SSR + PCSS']]
+ const rows=modes.map(([a,b,label])=>[label,()=>setLighting(a,b),()=>setLighting(...initial)])
+ if(params.get('profile')==='lighting')tests.splice(0,tests.length,...rows)
+ else tests.splice(1,0,...rows)
+}
+if(profile){if(!params.has('cam'))camMode=1;document.body.classList.add('clean')}
 function profileStep(now){
  const P=profile
  if(P.i>=tests.length)return
- if(P.i>=0&&now-P.start<3000){
-  if(now-P.start>1000){if(P.mark)P.frames++;else P.mark=now}
+ if(P.i>=0&&!P.mark){
+  if(++P.warm>=10&&now-P.start>1000)P.mark=now
   return
  }
- if(P.i>=0){P.rows.push([tests[P.i][0],(now-P.mark)/max(1,P.frames)]);tests[P.i][2]()}
- if(++P.i<tests.length){tests[P.i][1]();P.start=now;P.mark=0;P.frames=0;return}
+ if(P.i>=0&&now-P.mark<2000){
+  P.frames++
+  return
+ }
+ if(P.i>=0){
+  P.rows.push([tests[P.i][0],P.mark?(now-P.mark)/(P.frames+1):NaN,P.gpu])
+  tests[P.i][2]()
+ }
+ P.mark=0
+ if(++P.i<tests.length){
+  tests[P.i][1]();P.start=now;P.warm=0;P.frames=0;P.gpu={sum:0,count:0};return
+ }
  const base=P.rows[0][1],size=renderer.getDrawingBufferSize(bufferSize)
+ const gl=renderer.getContext(),info=gl.getExtension('WEBGL_debug_renderer_info')
+ const gpu=info?gl.getParameter(info.UNMASKED_RENDERER_WEBGL):'GPU ismeretlen'
+ console.log('Dallas GPU',gpu)
  const text='Dallas profil · '+size.x+'×'+size.y+' · ms / képkocka (kisebb = olcsóbb)\n'
-  +P.rows.map(([name,ms],i)=>ms.toFixed(2).padStart(6)+'  '+name+(i?'  ('+(ms-base>=0?'+':'')+(ms-base).toFixed(2)+')':'')).join('\n')
+  +' Kép ms    GPU ms        FPS     Beállítás\n'
+  +P.rows.map(([name,ms,gpu],i)=>{
+   const gpuTime=gpu.count?(gpu.sum/gpu.count).toFixed(2):'n/a'
+   const diff=i&&Number.isFinite(ms-base)?'  ('+(ms-base>=0?'+':'')+(ms-base).toFixed(2)+')':''
+   return (Number.isFinite(ms)?ms.toFixed(2):'n/a').padStart(7)+'   '+gpuTime.padStart(7)+'   '+(Number.isFinite(ms)?(1000/ms).toFixed(1):'–').padStart(6)+' fps   '+name+diff
+  }).join('\n')
   +'\nA monitor frissítése alsó korlát: 240 Hz-en 4.17 ms alá nem megy.'
  const pre=document.createElement('pre')
  pre.style.cssText='position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);font:14px monospace;background:#000d;padding:16px;margin:0;z-index:9;user-select:text'
@@ -3231,11 +3649,11 @@ renderer.setAnimationLoop(()=>{
  if(dust)dust(S,S.impact>.84&&!S.pivot?surf(S.x,S.z).kind:null)
  if(compare||version==="orig")placeRider(riderA,feetA,contactsA,'orig')
  if(compare||version==="video")placeRider(riderB,feetB,contactsB,'video')
- detail.position.copy(sun.position).sub(sun.target.position).normalize().multiplyScalar(6).add(new T.Vector3(S.x,S.y,S.z))
- detail.target.position.set(S.x,S.y,S.z)
- const w=innerWidth,h=innerHeight
+ if(skateMapSize)followShadow(S.x,S.y,S.z)
+ const w=canvasSize.x,h=canvasSize.y
  document.body.classList.toggle('moving',!paused&&(S.speed>1||S.mode==='air'||S.mode==='grind'))
  document.body.classList.toggle('free-camera',fly.active)
+ if(gpuTimer)gpuTimer.start()
  if(compare){
   for(const m of tuftMeshes)m.visible=true
   renderer.setScissor(0,0,w,h)
@@ -3259,6 +3677,7 @@ renderer.setAnimationLoop(()=>{
   renderer.setViewport(0,0,w,h)
   renderer.autoClear=true;renderPost();renderer.autoClear=false
  }
+ const gpuMs=gpuTimer?gpuTimer.end():0
  if(params.has('still')&&params.has('t'))renderer.setAnimationLoop(null)
  camInit=false
  updateStance()
@@ -3280,6 +3699,7 @@ renderer.setAnimationLoop(()=>{
   const size=(!compare&&post&&hdrOK&&postMode!=='none')?internalSize:renderer.getDrawingBufferSize(bufferSize)
   statText=' · '+stats.fps+' fps · '+r.calls+' hívás · '+Math.round(r.triangles/1000)+'k háromszög · '+size.x+'×'+size.y
   if(++stats.logged===(params.has('still')?1:3))console.log('STATS',r.calls,r.triangles,size.x,size.y,JSON.stringify(renderer.info.memory),performance.memory?.usedJSHeapSize)
+  statText+=gpuMs?' · GPU '+gpuMs.toFixed(2)+' ms / 16.67 ms':gpuTimer?' · GPU …':' · GPU n/a'
   renderer.info.reset()
  }
  const cameraText=fly.active?'Szabad kamera · '+fly.speed.toFixed(1)+' m/s'+(document.pointerLockElement===flyCanvas?'':' · Kattintás / jobb egérgomb: körbenézés'):'Kamera: '+camNames[camMode]+' · F8 szabad kamera'

@@ -29,6 +29,10 @@ https://polyhaven.com/a/rock_09 (diffuse, normal, ARM, simplified geometry)
 https://polyhaven.com/a/shrub_02 (variant B, simplified, diffuse and alpha)
 https://polyhaven.com/a/grass_bermuda_01 (medium F, diffuse and alpha)
 
+dallas_rail.hdr and dallas_street.hdr are RGBE panoramas rendered from the
+static Dallas scene with bake-dallas-light.js, before adding the skates.
+These captures include the Poly Haven CC0 environment assets listed above.
+
 Dallas skater - dallas_anatomy.json, CC0, face and hand mesh subsets
 from the MakeHuman base mesh (see license header in the original OBJ).
 https://github.com/makehumancommunity/makehuman/blob/master/makehuman/data/3dobjs/base.obj

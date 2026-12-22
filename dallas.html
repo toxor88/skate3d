@@ -57,8 +57,16 @@ body:has(#labels:not([hidden])) header,body.clean :is(header,main,aside,footer,a
 @media(max-width:650px){body.moving header{display:none}}
 @media(max-width:510px){#badge{display:none}#hud{top:16vh}#score{top:22vh}footer span:nth-child(7){display:none}#cam{font-size:9px}#help{padding:14px}}
 #quality,#strideMode{color:white;background:#101722bd;border:1px solid #ffffff44;border-radius:5px;font:600 12px Arial;padding:5px 8px;cursor:pointer}
-#quality option,#strideMode option{background:#141822}
+#quality option,#strideMode option,#effects option{background:#141822}
+#effects{color:white;background:#101722bd;border:1px solid #ffffff44;border-radius:5px;font:600 12px Arial;padding:5px 8px;cursor:pointer}
+@media(max-width:850px){#effects{position:absolute;top:110%;right:0}}
+@media(max-width:510px){#effects{right:auto;left:100px}}
 @media(max-width:600px){#quality{position:absolute;top:110%;left:0}}
+#lighting{display:flex;position:absolute;top:calc(100% + 7px);left:0;gap:12px;background:#101722d9;border:1px solid #ffffff44;border-radius:5px;padding:5px 8px;color:white;font:600 12px Arial}
+#lighting label{display:flex;align-items:center;gap:5px;cursor:pointer}
+#lighting input{margin:0;accent-color:#eeb764}
+#lighting label:has(:disabled){opacity:.5}
+@media(max-width:850px){#lighting{top:calc(100% + 38px)}}
 </style>
 <script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
 <header>

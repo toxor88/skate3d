@@ -171,15 +171,20 @@ export function stoneMaterial(source,kind,shade,spots){
 
 // Depth-based contact shading in view space, before filmic tone mapping.
 // The direct renderer remains available on devices without float targets.
+// Eight centred Halton (2,3) offsets, in pixels. No jitter on the first frame after a cut.
+const subpixels=[[0,-1/6],[-.25,1/6],[.25,-7/18],[-.375,-1/18],[.125,5/18],[-.125,-5/18],[.375,1/18],[-.4375,7/18]]
 export function makeCameraPass(renderer,scene,camera,{samples=2,ao=16}={}){
  if(!renderer.extensions.has('EXT_color_buffer_float'))return ()=>renderer.render(scene,camera)
  const target=new T.WebGLRenderTarget(1,1,{
   type:T.HalfFloatType,depthTexture:new T.DepthTexture(1,1),samples:Math.min(samples,renderer.capabilities.maxSamples)
  })
- const size=new T.Vector2()
+ const size=new T.Vector2(),previous=new T.Matrix4(),projection=new T.Matrix4()
+ let history=null,phase=0,valid=false
  const quad=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
   uniforms:{
    colorImage:{value:target.texture},depthImage:{value:target.depthTexture},
+   lastImage:{value:null},reuse:{value:false},bounce:{value:false},ssr:{value:false},
+   lastClip:{value:new T.Matrix4()},riderView:{value:new T.Vector3()},jitter:{value:new T.Vector2()},
    inverseProjection:{value:camera.projectionMatrixInverse},size:{value:size}
   },
   vertexShader:`
@@ -188,16 +193,96 @@ export function makeCameraPass(renderer,scene,camera,{samples=2,ao=16}={}){
   `,
   fragmentShader:`
    uniform sampler2D colorImage,depthImage;
+   uniform sampler2D lastImage;
+   uniform bool reuse,bounce,ssr;
+   uniform mat4 lastClip;
+   uniform vec3 riderView;
+   uniform vec2 jitter;
    uniform mat4 inverseProjection;
    uniform vec2 size;
    varying vec2 coord;
    vec3 fetchView(vec2 uv){
-    float d=texture2D(depthImage,uv).r;
+    float d=textureLod(depthImage,uv,0.).r;
     vec4 p=inverseProjection*vec4(uv*2.-1.,d*2.-1.,1.);
     return p.xyz/p.w;
    }
+   // Trace in metres, with short first steps for the boot above the tube.
+   vec2 projectView(vec3 p){
+    return .5-.5*(p.xy/p.z/vec2(inverseProjection[0][0],inverseProjection[1][1])+jitter);
+   }
+   vec3 reflectionHit(vec3 base,vec3 p,vec3 n,float rough){
+    vec3 incoming=normalize(p);
+    vec3 ray=reflect(incoming,n);
+    float pixel=-2.*p.z*inverseProjection[1][1]/size.y;
+    vec3 origin=p+n*max(.002,pixel*.65);
+    float start=max(.006,pixel*1.6),prev=0.;
+    for(int i=0;i<32;i++){
+     float t=start*exp2(float(i)*.359);
+     vec3 q=origin+ray*t;
+     if(t>35.||q.z>-.04)break;
+     vec2 uv=projectView(q);
+     if(any(greaterThan(abs(uv-.5),vec2(.499))))break;
+     float gap=fetchView(uv).z-q.z;
+     if(gap>=0.){
+      float low=prev,high=t;
+      for(int j=0;j<4;j++){
+       float mid=(low+high)*.5;
+       vec3 probe=origin+ray*mid;
+       if(fetchView(projectView(probe)).z>=probe.z)high=mid;
+       else low=mid;
+      }
+      q=origin+ray*high;
+      uv=projectView(q);
+      float error=fetchView(uv).z-q.z;
+      float thickness=min(.23,.012+pixel*2.+high*.018);
+      if(error>thickness||high<start*.85||length((uv-coord)*size)<1.4)break;
+      vec2 spread=vec2(1.,1.)/size*min(5.,rough*rough*high/max(pixel,.0001)*.25);
+      vec3 hit=textureLod(colorImage,uv,0.).rgb*2.;
+      hit+=textureLod(colorImage,uv+spread,0.).rgb+textureLod(colorImage,uv-spread,0.).rgb;
+      spread.x=-spread.x;
+      hit+=textureLod(colorImage,uv+spread,0.).rgb+textureLod(colorImage,uv-spread,0.).rgb;
+      float fade=1.-smoothstep(.42,.5,max(abs(uv.x-.5),abs(uv.y-.5)));
+      fade*=1.-smoothstep(.22,.62,rough);
+      fade*=1.-smoothstep(15.,35.,high);
+      fade*=1.-smoothstep(.5,1.,error/thickness);
+      return mix(base,min(hit/6.,vec3(3.)),fade*(.38+.3*pow(1.-clamp(-dot(incoming,n),0.,1.),5.)));
+     }
+     prev=t;
+    }
+    return base;
+   }
+   // Alpha stores positive view depth in metres. Reject off-screen and
+   // newly exposed surfaces before blending, including at the frame border.
+   vec3 resolveHistory(vec3 rgb,vec3 p,float attenuation,vec3 indirect){
+    // History lives on a stable pixel grid. Remove only the rendering
+    // jitter so stationary views do not repeatedly filter the last frame.
+    vec3 centre=p;
+    centre.xy+=jitter*p.z*vec2(inverseProjection[0][0],inverseProjection[1][1]);
+    vec4 old=lastClip*vec4(centre,1.);
+    if(old.w<=.01)return rgb;
+    vec2 uv=old.xy/old.w*.5+.5;
+    if(any(greaterThan(abs(uv-.5),.5-.5/size)))return rgb;
+    vec4 last=texture2D(lastImage,uv);
+    float error=abs(last.a-old.w)/max(.3,old.w);
+    if(!(error<.045))return rgb;
+    vec3 lo=rgb,hi=rgb;
+    for(int k=0;k<4;k++){
+     vec2 offset=(k<2?vec2(1.,0.):vec2(0.,1.))*(k%2==0?1.:-1.);
+     vec3 c=texture2D(colorImage,coord+offset/size).rgb*attenuation+indirect;
+     lo=min(lo,c);hi=max(hi,c);
+    }
+    vec3 clipped=clamp(last.rgb,lo,hi);
+    float motion=length((coord-uv)*size);
+    float confidence=(1.-smoothstep(.004,.045,error))*(1.-.55*smoothstep(1.,24.,motion));
+    // The skates articulate independently of camera motion.
+    confidence*=mix(.44,1.,smoothstep(.52,1.05,length(p-riderView)));
+    float jump=abs(dot(clipped-rgb,vec3(.2126,.7152,.0722)));
+    confidence/=1.+jump*3.;
+    return mix(rgb,clipped,.78*confidence);
+   }
    void main(){
-    vec3 rgb=texture2D(colorImage,coord).rgb;
+    vec4 surface=texture2D(colorImage,coord);
+    vec3 rgb=surface.rgb;
     vec3 p=fetchView(coord);
     // At depth discontinuities or quantized depth samples the cross product
     // can vanish. Normalizing a zero vector can poison every bloom mip.
@@ -205,6 +290,7 @@ export function makeCameraPass(renderer,scene,camera,{samples=2,ao=16}={}){
     float normalLength2=dot(normalCross,normalCross);
     vec3 n=normalCross*inversesqrt(max(normalLength2,1.e-20));
     float occ=0.;
+    vec3 flux=vec3(0.);
     if(-p.z<55.&&-p.z>0.&&normalLength2>1.e-20){
      float radius=clamp(-p.z*.054,.18,1.3);
      float pixels=clamp(radius*size.y/(-p.z*inverseProjection[1][1]*2.),5.,65.);
@@ -215,19 +301,37 @@ export function makeCameraPass(renderer,scene,camera,{samples=2,ao=16}={}){
       vec3 delta=fetchView(coord+offset)-p;
       float len=length(delta);
       float facing=max(0.,dot(n,delta)/max(len,.0001)-.072);
-      occ+=facing*(1.-smoothstep(.0,radius,len));
+      float weight=facing*(1.-smoothstep(.0,radius,len));
+      occ+=weight;
+      // Reuse the AO spiral for short range one-bounce radiance. Suppress
+      // out-of-frame emitters, silhouettes and specular fireflies.
+      if(bounce&&weight>.002&&all(lessThan(abs(coord+offset-.5),vec2(.5)))){
+       vec3 source=texture2D(colorImage,coord+offset).rgb;
+       float energy=max(source.r,max(source.g,source.b));
+       flux+=source*(weight/(1.+energy*.72));
+      }
       dir=mat2(-.73737,.67549,-.67549,-.73737)*dir;
      }
     }
-    rgb*=clamp(1.-occ*${(2.176/ao).toFixed(6)},.46,1.);
+    float occlusion=clamp(1.-occ*${(2.176/ao).toFixed(6)},.46,1.);
     vec2 ss=coord*2.-1.;
-    rgb*=1.025-.078*dot(ss,ss);
+    float vignette=1.025-.078*dot(ss,ss);
+    vec3 indirect=flux*${(1.48/ao).toFixed(6)}*sqrt(clamp(rgb,vec3(.004),vec3(.52)))*vignette;
+    // Opaque receivers tag the linear HDR buffer with negative roughness.
+    if(ssr&&surface.a<-.04&&surface.a>-.62&&normalLength2>1.e-20&&-p.z<90.){
+     rgb=reflectionHit(rgb,p,n,-surface.a);
+    }
+    rgb=rgb*occlusion*vignette+indirect;
+    if(reuse)rgb=resolveHistory(rgb,p,occlusion*vignette,indirect);
     // Keep invalid/overflowed source pixels out of the half-float bloom chain.
     // Comparisons also fail for NaN, unlike clamp().
     rgb=vec3(rgb.r>=0.&&rgb.r<=65504.?rgb.r:0.,
              rgb.g>=0.&&rgb.g<=65504.?rgb.g:0.,
              rgb.b>=0.&&rgb.b<=65504.?rgb.b:0.);
     gl_FragColor=vec4(rgb,1.);
+    #ifdef STORE_DEPTH
+     gl_FragColor.a=clamp(-p.z,0.,65000.);
+    #endif
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
    }
@@ -237,15 +341,70 @@ export function makeCameraPass(renderer,scene,camera,{samples=2,ao=16}={}){
  quad.frustumCulled=false
  const screen=new T.OrthographicCamera(-1,1,1,-1,0,1)
  // output: optional HDR target for further passes (no tone mapping is applied then)
- return (output=null,renderSize=null)=>{
+ return (output=null,renderSize=null,fx=null)=>{
   if(renderSize)size.copy(renderSize)
   else if(output)size.set(output.width,output.height)
   else renderer.getDrawingBufferSize(size)
-  if(target.width!==size.x||target.height!==size.y)target.setSize(size.x,size.y)
+  const u=quad.material.uniforms,temporal=!!(output&&fx?.taa)
+  if(target.width!==size.x||target.height!==size.y){
+   target.setSize(size.x,size.y)
+   valid=false
+  }
+  if(history&&(!temporal||history.image.width!==size.x||history.image.height!==size.y)){
+   history.dispose();history=null;valid=false
+  }
+  if(temporal&&!history){
+   history=new T.FramebufferTexture(size.x,size.y)
+   history.type=T.HalfFloatType
+   history.magFilter=history.minFilter=T.LinearFilter
+  }
+  if(temporal!==!!quad.material.defines.STORE_DEPTH){
+   if(temporal)quad.material.defines.STORE_DEPTH=1
+   else delete quad.material.defines.STORE_DEPTH
+   quad.material.needsUpdate=true
+  }
+  u.bounce.value=!!fx?.gi
+  u.ssr.value=!!fx?.ssr
+  u.reuse.value=temporal&&valid&&!fx.cut
+  u.lastImage.value=history
+  projection.copy(camera.projectionMatrix)
+  const jitter=u.jitter.value.set(0,0)
+ if(temporal){
+  camera.updateWorldMatrix(true,false)
+  u.lastClip.value.multiplyMatrices(previous,camera.matrixWorld)
+ }
+  if(u.reuse.value){
+   // Estimate screen motion at a typical subject distance of two metres.
+   // Keep history active at rest but stop shifting the MSAA sample grid.
+   const old=u.lastClip.value.elements,now=projection.elements
+   let delta=0
+   for(let i=0;i<16;i++){
+    const change=(old[i]-now[i])*(i<12?1:.5)
+    delta+=change*change
+   }
+   const pixels=Math.sqrt(delta)*size.y*.5
+   const amplitude=.65*T.MathUtils.smoothstep(pixels,.15,1.5)
+   const offset=subpixels[phase++%subpixels.length]
+   jitter.set(offset[0]+.0546875,offset[1]).multiplyScalar(amplitude).divide(size)
+   camera.projectionMatrix.elements[8]+=jitter.x
+   camera.projectionMatrix.elements[9]+=jitter.y
+   camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
+  }else phase=0
   renderer.setRenderTarget(target)
   renderer.render(scene,camera)
+  if(temporal){
+   previous.multiplyMatrices(projection,camera.matrixWorldInverse)
+   u.riderView.value.copy(fx.rider).applyMatrix4(camera.matrixWorldInverse)
+  }
   renderer.setRenderTarget(output)
   renderer.render(quad,screen)
+  if(temporal){
+   // Preserve the clean result before UnrealBloomPass modifies the HDR target.
+   renderer.copyFramebufferToTexture(history)
+   camera.projectionMatrix.copy(projection)
+   camera.projectionMatrixInverse.copy(projection).invert()
+  }
+  valid=temporal
   renderer.setRenderTarget(null)
  }
 }
