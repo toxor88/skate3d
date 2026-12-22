@@ -27,7 +27,7 @@ export function originalPose(side,plateSide,dir=1){
 // in frontside. (Soul foot leading with the other foot behind would be a Sweatstance.)
 //  frames 396–420  air: knees pulled up, skates in front of the hips, rear skate pre-rolled
 //  frame  ~420     the front (frontside) skate touches first, the topsoul skate ~5 frames later
-//  frames 428–470  deep squat, ≈ 42 cm between skate centres (1.3–1.5 boot lengths
+//  frames 428–470  deep squat, ≈ 42 cm between skate centres in the clip (widened to 50 cm) (1.3–1.5 boot lengths
 //                  at frames 430/452, foreshortened by the camera angle),
 //                  hand reaches down to the rear cuff; small balance corrections
 //  frame  ~585     pop off the end, skates flatten before the path
@@ -35,9 +35,9 @@ export function originalPose(side,plateSide,dir=1){
 // the front skate is turned a bit further across, and the pose moves (landing order,
 // impact ring, settling, balance sway, deep squat).
 export const video={
- front:.21,        // frontside skate centre ahead of the rider origin
- rear:-.21,        // topsoul skate centre behind it
- settleFrom:.245,  // stance half-width right after touchdown, settles to front/rear
+ front:.25,        // frontside skate centre ahead of the rider origin
+ rear:-.25,        // topsoul skate centre behind it
+ settleFrom:.285,  // stance half-width right after touchdown, settles to front/rear
  soulRoll:deg(75),
  frontToe:deg(52),
  frontRoll:deg(30),
