@@ -67,6 +67,9 @@ export function createPoses({S,stride,rollingSpecs}){
    return mixPose(S.driveExitFrom[i],original,smooth(S.flight,0,.12))
   return original
  }
+ // Lean of the Soul's soul foot in the clip animation: resting on top of the pipe, between the plate
+ // hook (25°) and the topside 75°.
+ const SOUL_CLIP_ROLL=35
  // Original = game.js pose for every trick. Video = the clip-based Topsoul.
  function poseFor(ver,i){
   const side=i?-1:1,st=rollingStance(i)
@@ -77,7 +80,7 @@ export function createPoses({S,stride,rollingSpecs}){
   const video=ver==='video'&&GR.usesClipPose(S.G)
   // A Soul uses the Topsoul stance and animation, but its soul foot is not topside: take that foot's
   // lean and contact point from the regular Soul pose.
-  const soulFoot=video&&GR.isSoul(S.G)?GR.grindPose(S.G,S.G.plateSide,ctx):null
+  const soulFoot=video&&GR.isSoul(S.G)?GR.grindPose(S.G,S.G.plateSide,{...ctx,soulRoll:SOUL_CLIP_ROLL}):null
   const plate=S.G.plateSide
   if(S.mode==='grind'){
    let p=video?TS.videoGrind(side,plate,dir,S.grindT,soulFoot):GR.grindPose(S.G,side,ctx)

@@ -151,8 +151,8 @@ if(process.env.TRACE_OUT)writeFileSync(process.env.TRACE_OUT,JSON.stringify([tra
    near(a.x,b.x,'x');near(a.toe,b.toe,'toe');near(a.pitch,b.pitch,'pitch')
    if(isSoulFoot){
     // ...but the Soul's plate foot is not topside: the regular Soul lean (25°) instead of the 75° topside lean.
-    const regular=GR.grindPose(soul,soul.plateSide,{backwards:false,approach:1,heading:0})
-    assert(Math.abs(a.roll)>deg(70)&&Math.abs(b.roll)<deg(35),'lean '+a.roll+' '+b.roll)
+    const regular=GR.grindPose(soul,soul.plateSide,{backwards:false,approach:1,heading:0,soulRoll:35})
+    assert(Math.abs(a.roll)>deg(70)&&Math.abs(Math.abs(b.roll)-deg(35))<deg(5),'lean '+a.roll+' '+b.roll)
     near(b.z,regular.z,'z follows the Soul plate foot')
    }else{
     near(a.roll,b.roll,'front foot roll');near(a.y,b.y,'front foot y');near(a.z,b.z,'front foot z')

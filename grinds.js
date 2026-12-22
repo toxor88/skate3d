@@ -29,6 +29,7 @@ import * as T from 'three'
  * @property {number} approach  +1 = low-Z edge, -1 = high-Z edge
  * @property {number} heading  travel heading relative to the rail axis (rad)
  * @property {boolean} [onRail]  default true; false = ledge (different clearances, boot pitch)
+ * @property {number} [soulRoll]  lean of an ordinary Soul's plate foot in degrees (default 25)
  * @property {number} [edge]  ledge edge the rider is on, +1 / -1 (default 1; only matters on ledges)
  */
 /**
@@ -232,7 +233,7 @@ export function grindPose(G,side,ctx){
  // Farv loads the outer edge of the leading skate, Royale the trailing one.
  const grooveRoll=(groove?.farv?mirror:-mirror)*deg(42)
  const banked=groove||rearMizou
- const roll=acidLead ? side*deg(35) : topside&&angled&&!soul ? plateSide*deg(30) : groove ? grooveRoll : soul?side*deg(topside?75:25):rearMizou?rearDirection*deg(56):0
+ const roll=acidLead ? side*deg(35) : topside&&angled&&!soul ? plateSide*deg(30) : groove ? grooveRoll : soul?side*deg(topside?75:(ctx.soulRoll??25)):rearMizou?rearDirection*deg(56):0
  // Ordinary soul grinds rest on the underside of the outer plate.
  const plateY=.065,plateZ=side*.048
  // Clearance measured on the Aeon FBX meshes at the ledge lip.
