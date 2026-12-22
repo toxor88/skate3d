@@ -224,7 +224,8 @@ console.log('5 quality profiles and adaptive resolution OK')
  const src=readFileSync('dallas.js','utf8')
  const chunk=T.ShaderChunk.shadowmap_pars_fragment
  const shaders={shadowmap_pars_fragment:chunk}
- Function('T',src.slice(src.indexOf('const chunk=T.ShaderChunk.shadowmap'),src.indexOf('const lighting=')))({ShaderChunk:shaders})
+ const env=readFileSync('dallas/env.js','utf8')
+ Function('T',env.slice(env.indexOf('const chunk=T.ShaderChunk.shadowmap'),env.indexOf('const lighting=')))({ShaderChunk:shaders})
  const code=shaders.shadowmap_pars_fragment
  assert(code.includes('vec2 dallasShadowTap'))
  assert(!code.slice(code.indexOf('vec2 dallasShadowTap'),code.indexOf('shadow=1.-covered/12.')).includes('gl_FragCoord'))
