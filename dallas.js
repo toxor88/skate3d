@@ -6,6 +6,7 @@ import {railFinish,makeCameraPass,getAbrasion,quality,wearField,motes,landingDus
 import * as TS from './topsoul.js'
 import * as GR from './grinds.js'
 import * as DS from './skate-stride.js'
+import {createScoring,runPoints,goals} from './dallas/scoring.js'
 import {ARC0,ARC1,B0,H,LA,LAND,LAWN,LB,NA,NB,NP,PDS,PS0,PS1,PX,PZ,RAIL,RE,RISE,RS,RUN,SB,SLOPE,STAIR_HALF,TURN,WALL,WALL_IN,WALL_OUT,YL,centre,entryJoints,farS,farY,hillY,hp,kappa,kinks,line,onPath,parkAngle,parkPoint,parkScale,pathDist,phi,railPoint,railSlope,railStretch,railTop,rails,slopeY,smooth,stairY,streetAngle,streetOffset,streetX,streetZ,surf,toPath,toWorld,walkEdges,walkJoints,walkOutline} from './dallas/path.js'
 
 // Dallas Kink, La Mesita Park (8855 Dallas St, La Mesa, CA). Metres.
@@ -2713,53 +2714,8 @@ function bail(text){
 }
 
 // ---------------------------------------------------------------- score
-// A run starts on the first rail lock and is banked only by a clean landing on the ground.
-// Points: 10 per metre of rail + 25 per kink passed, times the multiplier
-// (180 → +0.5, 360 → +1, every new grind switched to on the rail → +0.5).
-const KINK_S=[0,LA,B0,LB]
-let best=Number(localStorage.getItem('dallas-best')||0)
-const runPoints=r=>Math.round((10*r.dist+25*r.kinks)*r.mult)
-function scoreLock(){
- const spin=abs(S.rotation)/PI*.5
- if(!S.run)S.run={dist:0,kinks:0,mult:1,tricks:new Set()}
- S.run.mult+=spin
- if(abs(S.rotation)===2*PI&&S.spinName.includes('Inspin')&&GR.isTopsoul(S.G))S.run.inspinTopsoul=true
- scoreTrick()
-}
-function scoreTrick(){
- const name=trickName()
- if(S.run.tricks.size&&!S.run.tricks.has(name))S.run.mult+=.5
- S.run.tricks.add(name)
-}
-function scoreGrind(s0,s1){
- S.run.dist+=abs(s1-s0)*railStretch(S.rail,s1)
- for(const k of KINK_S)if((s0-k)*(s1-k)<0)S.run.kinks++
-}
-function bankRun(){
- const pts=runPoints(S.run),fresh=checkGoals(S.run)
- S.run=null
- // the demo shows its points but never sets the player's record
- const record=!demo&&pts>best
- if(record){best=pts;localStorage.setItem('dallas-best',best)}
- showBanner('+'+pts+(record?' · Új rekord!':'')+fresh)
-}
-// Goals: checked on every banked run, remembered between visits.
-const goals=[
- {id:'kinks',text:'Három kink egy grindben',done:r=>r.kinks>=3},
- {id:'inspin',text:'360 Inspin Topsoul',done:r=>r.inspinTopsoul},
- {id:'switch',text:'Grind-váltás a korláton',done:r=>r.tricks.size>=2},
- {id:'1000',text:'1000 pont egy menetben',done:r=>runPoints(r)>=1000}
-]
-const goalsDone=new Set(JSON.parse(localStorage.getItem('dallas-goals')||'[]'))
-function checkGoals(r){
- if(demo)return ''
- const fresh=goals.filter(g=>!goalsDone.has(g.id)&&g.done(r))
- for(const g of fresh)goalsDone.add(g.id)
- if(fresh.length)localStorage.setItem('dallas-goals',JSON.stringify([...goalsDone]))
- return fresh.map(g=>' · ✓ '+g.text).join('')
-}
-const banner={text:'',t:0}
-function showBanner(text){banner.text=text;banner.t=2.4}
+// Run scoring, goals and the result banner live in dallas/scoring.js.
+const {scoreLock,scoreTrick,scoreGrind,bankRun,showBanner,banner,goalsDone,best:bestScore}=createScoring({S,trickName,isDemo:()=>demo,storage:localStorage})
 
 // ---------------------------------------------------------------- input
 const help=document.querySelector('#help')
@@ -3499,7 +3455,7 @@ renderer.setAnimationLoop(()=>{
  if(!paused)banner.t=max(0,banner.t-dt)
  scoreLive.textContent=S.run?runPoints(S.run)+' × '+S.run.mult.toFixed(1):''
  scoreBanner.textContent=banner.t>0?banner.text:''
- scoreBest.textContent=best?'REKORD '+best:''
+ scoreBest.textContent=bestScore()?'REKORD '+bestScore():''
  goalList.textContent='Pályacélok   ·   '+goalsDone.size+' / '+goals.length+'\n'+goals.map(g=>(goalsDone.has(g.id)?'✓ ':'○ ')+g.text).join('\n')
  let statText=''
  if(stats){

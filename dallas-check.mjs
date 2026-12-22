@@ -5,6 +5,7 @@ import * as GR from './grinds.js'
 import * as TS from './topsoul.js'
 import * as DS from './skate-stride.js'
 import * as PATH from './dallas/path.js'
+import * as SCORING from './dallas/scoring.js'
 
 // Run the actual fixed-step Dallas simulation without a browser or WebGL.
 // Use the markers to avoid loading textures and building the render scene.
@@ -17,14 +18,14 @@ function simulation(path,strideMode='orig'){
  }
  const code=[
   'let onkeydown,onkeyup,onblur;const bodies=null,rollingSpecs=[[],[]],document={querySelector:()=>null},renderer={domElement:{}},camA=new T.PerspectiveCamera(52,1,.03,600),localStorage={getItem:()=>null,setItem:()=>{}},location={search:"?stride='+strideMode+'"};',
-  'const {'+Object.keys(PATH).join(',')+'}=PATH;',
+  'const {'+Object.keys(PATH).join(',')+'}=PATH;const {'+Object.keys(SCORING).join(',')+'}=SCORING;',
   part('const {sin,cos,PI','// ---------------------------------------------------------------- renderer'),
   part('// ---------------------------------------------------------------- state','function updateContacts('),
   part('let camInit=true','const camState='),
   part('const dtFixed=','if(params.has(\'clean\'))'),
   'return {S,startDemo,advance,reset,driveKey,brakeKey,footPoses,onkeydown,onkeyup,onblur,camA,fly:typeof fly==="undefined"?null:fly,paused:()=>paused}'
  ].join('\n')
- return Function('T','TS','GR','DS','PATH',code)(T,TS,GR,DS,PATH)
+ return Function('T','TS','GR','DS','PATH','SCORING',code)(T,TS,GR,DS,PATH,SCORING)
 }
 function run(path,strideMode='orig'){
  const sim=simulation(path,strideMode),trace=[]
