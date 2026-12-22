@@ -263,7 +263,7 @@ export function createParkMaterials({scene,aniso,qualityLevel,canvasTexture,ceme
  }
 
  function streetDetails({roadPoint,roadBox,H,mergeGeometries,add}){
-  const frame=[],slots=[],line=[]
+  const frame=[],slots=[]
   for(const a of [-32.2,-11.3,6.1,28.5])for(const b of [2.78,11.12]){
    frame.push(roadBox(b,b+.34,H-.005,H-.002,a,a+.69))
    for(let j=0;j<12;j++){
@@ -274,16 +274,6 @@ export function createParkMaterials({scene,aniso,qualityLevel,canvasTexture,ceme
   const iron=new T.MeshStandardMaterial({color:0x544e47,roughness:.65,metalness:.71})
   add(mergeGeometries(frame),iron,false).receiveShadow=true
   add(mergeGeometries(slots),new T.MeshStandardMaterial({color:0x161412}),false).receiveShadow=true
-  // Service lines terminate on the far-side lamp poles. Keep clear of the skating line.
-  for(let a=-40.5;a<31.5;a+=18){
-   const pt=(s,y)=>{const [x,z]=roadPoint(a+s,12.2);return new T.Vector3(x,H+y,z)}
-   for(const height of [5.82,6.08]){
-    const curve=new T.QuadraticBezierCurve3(pt(0,height),pt(9,height-.98),pt(18,height))
-    line.push(new T.TubeGeometry(curve,18,.014,5,false))
-   }
-   for(const s of a===13.5?[0,18]:[0])line.push(new T.CylinderGeometry(.094,.094,.36,10).translate(...pt(s,5.95).toArray()))
-  }
-  add(mergeGeometries(line),new T.MeshStandardMaterial({color:0x292a2b,roughness:.77}),false)
  }
 
  const reseed=value=>{seed=value}

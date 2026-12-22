@@ -1,13 +1,13 @@
 import * as T from 'three'
-import {H,pathDist,toWorld,surf,SB,phi} from './path.js'
+import {H,pathDist,toWorld,surf,SB,phi,hillY} from './path.js'
 
 const {sin,cos,PI,max,min,abs,sqrt,atan}=Math
 
 /**
- * Street furniture: lamps along the street, globe lamps in the park, benches, bins,
- * the painted park entrance sign and the notice board.
+ * Street furniture: lamps along the street, globe lamps in the park, benches, bins, hydrants and
+ * utility poles from the model pack, the painted park entrance sign and the traffic signs.
  */
-export function createFurniture({roadPoint,canopyShade,add,mergeGeometries,scene,canvasTexture,trunkScan}){
+export function createFurniture({roadPoint,canopyShade,add,mergeGeometries,scene,canvasTexture,trunkScan,streetPack,lod}){
  // Street furniture, merged per material: lamps along the street, globe lamps in the park.
  // The heads only glow (bloom picks them up); no real lights, the sun does the lighting.
  {
@@ -32,20 +32,16 @@ export function createFurniture({roadPoint,canopyShade,add,mergeGeometries,scene
   add(mergeGeometries(dark),new T.MeshStandardMaterial({color:0x1d2326,metalness:.6,roughness:.45}))
   add(mergeGeometries(glow),new T.MeshBasicMaterial({color:new T.Color(2.6,1.9,1.15)}),false)
  }
- // Benches and litter bins beside the park paths and on the far pavement of the street.
+ // Scanned street furniture from the model pack (one shared material, see lod.js).
  {
-  const wood=[],metal=[]
-  const bench=(x,y,z,fx,fz)=>{
-   canopyShade(x,z,1.35,.67)
-   const turn=Math.atan2(fx,fz),put=(g,list)=>list.push(g.rotateY(turn).translate(x,y,z))
-   for(const sz of [-.14,0,.14])put(new T.BoxGeometry(1.7,.035,.115).translate(0,.45,sz),wood)
-   for(const sy of [.66,.82])put(new T.BoxGeometry(1.7,.11,.035).rotateX(-.2).translate(0,sy,-.25-(sy-.66)*.2),wood)
-   for(const sx of [-.72,.72]){
-    put(new T.BoxGeometry(.05,.43,.42).translate(sx,.215,0),metal)
-    put(new T.BoxGeometry(.05,.5,.05).rotateX(-.2).translate(sx,.68,-.27),metal)
-   }
-  }
-  const bin=(x,y,z)=>metal.push(new T.CylinderGeometry(.24,.2,.8,14).translate(x,y+.4,z),new T.CylinderGeometry(.26,.26,.05,14).translate(x,y+.82,z))
+  const {models}=streetPack,up=new T.Vector3(0,1,0)
+  let seed=911
+  const r=()=>(seed=seed*16807%2147483647)/2147483647
+  const put=(name,x,y,z,turn,limits,size=1,color=null)=>lod.place(models[name],
+   new T.Matrix4().compose(new T.Vector3(x,y,z),new T.Quaternion().setFromAxisAngle(up,turn),new T.Vector3(size,size,size)),{limits,color})
+  const near=[6,18,130]
+  const bench=(x,y,z,fx,fz)=>{canopyShade(x,z,1.35,.67);put('bench',x,y,z,Math.atan2(fx,fz),near,.82)}
+  const bin=(x,y,z)=>{canopyShade(x,z,.5,.6);put(r()<.5?'bin':'binrust',x,y,z,r()*2*PI,near,.98)}
   for(const [s,n] of [[SB+11,7.4],[SB+11,-7.4],[SB+21,8.9],[SB+21,-8.9]]){
    const [x,z]=toWorld(s,n),f=phi(s),k=n>0?1:-1,y=surf(x,z).y
    const [bx,bz]=toWorld(s+1.5,n)
@@ -58,8 +54,31 @@ export function createFurniture({roadPoint,canopyShade,add,mergeGeometries,scene
    bench(x,H,z,x1-x,z1-z)
    bin(bx,H,bz)
   }
-  add(mergeGeometries(wood),new T.MeshStandardMaterial({color:0x8a623c,roughness:.8}))
-  add(mergeGeometries(metal),new T.MeshStandardMaterial({color:0x20282a,metalness:.55,roughness:.5}))
+  const [o,e,q]=[roadPoint(0,0),roadPoint(1,0),roadPoint(0,1)]
+  const along=Math.atan2(-(e[1]-o[1]),e[0]-o[0]),across=Math.atan2(-(q[1]-o[1]),q[0]-o[0])
+  // Hydrants stand by the kerb, the telephone/power cabinets against the lots behind.
+  for(const [a,b] of [[-20.8,12.1],[23.4,12.1],[-30,2.35]]){const [x,z]=roadPoint(a,b);put('hydrant',x,H,z,across+(b>7?PI:0),[5,14,90])}
+  for(const [a,b] of [[-9.2,13.9],[31.4,13.9]]){const [x,z]=roadPoint(a,b);put('cabinet',x,H,z,Math.atan2(o[0]-q[0],o[1]-q[1]),near)}
+  // Power line on the far pavement: wooden poles, two circuits on their insulators. The end
+  // poles stand beyond the paved street so the wires leave the scene naturally.
+  const line=[-60,-33,-6,21,48],wire=[]
+  const ground=(x,z,a)=>abs(a)<45?H:hillY(x,z)
+  const at=(a,offset,height)=>{const [x,z]=roadPoint(a,13.05),[ox,oz]=[q[0]-o[0],q[1]-o[1]];return new T.Vector3(x+ox*offset,ground(x,z,a)+height,z+oz*offset)}
+  line.forEach((a,i)=>{
+   const [x,z]=roadPoint(a,13.05)
+   put(i%2?'pole':'poleplain',x,ground(x,z,a)-.05,z,across,[13,40,500])
+   if(!i)return
+   for(const [offset,height,sag] of [[-.73,9.3,.62],[.73,9.3,.56],[-.32,7.52,.78],[.32,7.52,.84]]){
+    const p0=at(line[i-1],offset,height),p2=at(a,offset,height),mid=p0.clone().lerp(p2,.5)
+    mid.y-=sag*2
+    wire.push(new T.TubeGeometry(new T.QuadraticBezierCurve3(p0,mid,p2),16,.011,4,false))
+   }
+  })
+  {
+   const [x,z]=toWorld(-12.2,-12)
+   put('pole',x,surf(x,z).y-.05,z,along,[13,40,500])
+  }
+  add(mergeGeometries(wire),new T.MeshStandardMaterial({color:0x1d1e1f,roughness:.7}),false)
  }
  const pole=new T.MeshStandardMaterial({color:0x7d8287,metalness:.5,roughness:.5})
  function place(ps,pn,build){
@@ -95,24 +114,67 @@ export function createFurniture({roadPoint,canopyShade,add,mergeGeometries,scene
   part(g,new T.BoxGeometry(.23,1.53,3.98),timber,0,1.32,0)
   for(const side of [-1,1])part(g,new T.PlaneGeometry(3.84,1.44),lettering,side*.117,1.32,0).rotation.y=side*PI/2
  })
- const hours=canvasTexture(256,320,(g,w,h)=>{
-  g.fillStyle='#ede8d6';g.fillRect(0,0,w,h)
-  g.lineWidth=7;g.strokeStyle='#993c33';g.strokeRect(10,10,w-20,h-20)
-  g.fillStyle='#993c33';g.textAlign='center';g.font='900 53px Arial'
-  g.fillText('NO',128,82);g.font='900 41px Arial';g.fillText('PARKING',128,131)
-  g.fillStyle='#163a42';g.font='bold 30px Arial'
-  g.fillText('10 PM – 6 AM',128,195);g.font='bold 23px Arial';g.fillText('DAILY',128,236);g.fillRect(39,263,178,9)
- })
- place(-1.6,3.15,g=>{
-  part(g,new T.CylinderGeometry(.035,.035,3,8),pole,0,1.5,0)
-  part(g,new T.BoxGeometry(.04,.75,.6),pole,-.06,2.7,0)
-  part(g,new T.PlaneGeometry(.6,.75),new T.MeshBasicMaterial({map:hours}),-.082,2.7,0).rotation.y=-PI/2
- })
- place(-12.2,-12,g=>{
-  const wood=new T.MeshStandardMaterial({color:0x6b5a46,roughness:.95})
-  part(g,new T.CylinderGeometry(.13,.16,11,8),wood,0,5.5,0)
-  part(g,new T.BoxGeometry(.14,.14,2.6),wood,0,10.3,0)
- })
+ // Traffic signs to the US standard (MUTCD): printed aluminium plates on perforated square
+ // posts. One texture for all faces; the sheeting stays readable in shade like retroreflective film.
+ {
+  const round=(g,x,y,w,h,r)=>{g.beginPath();g.roundRect(x,y,w,h,r)}
+  const faces=canvasTexture(1024,1024,(g,w,h)=>{
+   g.fillStyle='#9a9c9b';g.fillRect(0,0,w,h);g.textAlign='center'
+   const plate=(x,y,pw,ph,fill,edge,inset=9)=>{g.fillStyle=fill;g.fillRect(x,y,pw,ph);g.strokeStyle=edge;g.lineWidth=7;round(g,x+inset,y+inset,pw-inset*2,ph-inset*2,24);g.stroke()}
+   const text=(t,x,y,size,fill,face='Arial Narrow, Arial',weight=700)=>{g.fillStyle=fill;g.font=weight+' '+size+'px '+face;g.fillText(t,x,y)}
+   plate(0,0,400,500,'#eceae2','#17181a')
+   text('SPEED',200,118,96,'#17181a');text('LIMIT',200,210,96,'#17181a');text('25',200,440,238,'#17181a')
+   plate(412,0,400,500,'#eceae2','#a32a25')
+   text('NO',612,120,112,'#a32a25');text('PARKING',612,212,86,'#a32a25');text('10 PM',612,300,66,'#a32a25');text('TO 6 AM',612,366,66,'#a32a25')
+   g.fillStyle='#a32a25';g.fillRect(500,420,224,14);for(const [tip,d] of [[482,1],[742,-1]]){g.beginPath();g.moveTo(tip,427);g.lineTo(tip+d*42,401);g.lineTo(tip+d*42,453);g.fill()}
+   plate(0,512,1024,196,'#1d5c40','#e9ece4')
+   text('Dallas St',470,650,132,'#eef0e9','Arial',700);text('8800',860,592,54,'#eef0e9');g.fillStyle='#eef0e9';g.fillRect(812,614,96,10)
+   // grime: run-off below the bolts, dust at the edges, a few scratches and a sticker
+   let state=77;const r=()=>(state=state*16807%2147483647)/2147483647
+   for(let i=0;i<220;i++){g.fillStyle=`rgba(70,58,44,${.02+.05*r()})`;g.fillRect(r()*w,r()*708,1+r()*3,20+r()*110)}
+   for(let i=0;i<60;i++){g.strokeStyle=`rgba(235,235,230,${.1+.25*r()})`;g.lineWidth=1;g.beginPath();const x=r()*w,y=r()*708;g.moveTo(x,y);g.lineTo(x+r()*50-25,y+r()*50-25);g.stroke()}
+   for(const [x,y] of [[200,34],[200,468],[612,34],[612,468]]){g.fillStyle='#777a7a';g.beginPath();g.arc(x,y,9,0,7);g.fill();g.fillStyle='#3c3e3e';g.fillRect(x-4,y-1,8,3)}
+   g.fillStyle='#d8b13a';g.save();g.translate(700,470);g.rotate(-.2);g.fillRect(-30,-14,60,28);g.fillStyle='#222';g.font='900 19px Arial';g.fillText('AO 98',0,7);g.restore()
+   // post: galvanized steel with holes every inch, tiled from the lower left corner
+   g.fillStyle='#8b8f90';g.fillRect(0,720,64,304)
+   for(let y=736;y<1024;y+=32){g.fillStyle='#1b1c1c';g.beginPath();g.arc(32,y,8,0,7);g.fill()}
+  })
+  faces.wrapS=faces.wrapT=T.ClampToEdgeWrapping
+  const plates=[],posts=[]
+  /** plate w x h metres showing the given pixel rectangle; the back shows bare aluminium */
+  const plate=(w,h,[px,py,pw,ph],radius)=>{
+   const s=new T.Shape(),x=w/2,y=h/2,k=radius
+   s.moveTo(-x+k,-y);s.lineTo(x-k,-y);s.quadraticCurveTo(x,-y,x,-y+k);s.lineTo(x,y-k);s.quadraticCurveTo(x,y,x-k,y);s.lineTo(-x+k,y);s.quadraticCurveTo(-x,y,-x,y-k);s.lineTo(-x,-y+k);s.quadraticCurveTo(-x,-y,-x+k,-y)
+   const g=new T.ExtrudeGeometry(s,{depth:.003,bevelEnabled:false,curveSegments:4}),{position:p,normal:n,uv}=g.attributes
+   for(let i=0;i<p.count;i++)n.getZ(i)>.5?uv.setXY(i,(px+(p.getX(i)/w+.5)*pw)/1024,1-(py+(.5-p.getY(i)/h)*ph)/1024):uv.setXY(i,.9,.1)
+   return g
+  }
+  const post=(m,height)=>{
+   for(let y=0;y<height;y+=.24){
+    const part=min(.24,height-y),g=new T.BoxGeometry(.045,part,.045).toNonIndexed(),uv=g.attributes.uv
+    for(let i=0;i<uv.count;i++)uv.setXY(i,(2+uv.getX(i)*60)/1024,(uv.getY(i)*part/.24*296+4)/1024)
+    posts.push(g.translate(0,y+part/2,0).applyMatrix4(m))
+   }
+  }
+  const stand=(x,y,z,turn,lean=.012)=>new T.Matrix4().makeRotationY(turn).multiply(new T.Matrix4().makeRotationZ(lean)).setPosition(x,y,z)
+  const e0=roadPoint(0,0),e1=roadPoint(1,0),along=Math.atan2(e1[0]-e0[0],e1[1]-e0[1])
+  const SPEED=[0,0,400,500],PARKING=[412,0,400,500],NAME=[0,512,1024,196]
+  for(const [a,b,face,turn] of [[27,2.45,SPEED,along],[-26,12.0,SPEED,along+PI],[-11.5,2.45,PARKING,along+PI/2],[15,2.45,PARKING,along+PI/2]]){
+   const [x,z]=roadPoint(a,b),m=stand(x,H,z,turn,.02*sin(a))
+   post(m,2.85)
+   plates.push(plate(.61,.762,face,.04).translate(0,2.44,.026).applyMatrix4(m))
+  }
+  {
+   // the notice at the head of the stairs, readable from the street
+   const [x,z]=toWorld(-1.6,3.15),m=stand(x,H,z,-phi(-1.6)-PI/2)
+   post(m,3)
+   plates.push(plate(.46,.61,PARKING,.03).translate(0,2.35,.026).applyMatrix4(m))
+   for(const side of [0,PI])plates.push(plate(.92,.176,NAME,.012).translate(0,3.1,.004).rotateY(side).applyMatrix4(m))
+  }
+  const film=new T.MeshStandardMaterial({map:faces,roughness:.42,metalness:.1,emissive:0xffffff,emissiveMap:faces,emissiveIntensity:.035})
+  add(mergeGeometries(plates),film)
+  add(mergeGeometries(posts),new T.MeshStandardMaterial({map:faces,roughness:.5,metalness:.55}))
+ }
  // parked cars beyond the park lawn
  return {}
 }

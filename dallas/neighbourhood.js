@@ -7,7 +7,7 @@ const {sin,cos,PI,max,min,abs,sqrt,atan}=Math
  * Inland Southern California streets beyond the rideable bounds: two instanced box
  * batches for the architecture, no additional shadow pass.
  */
-export function createNeighbourhood({scene,cement,lightFrom,streetLight}){
+export function createNeighbourhood({scene,cement,lightFrom,streetLight,streetPack,lod}){
  // Inland Southern California streets beyond the rideable bounds. Two
  // instanced box batches for the architecture; no additional shadow pass.
  function neighbourhood(){
@@ -54,10 +54,19 @@ export function createNeighbourhood({scene,cement,lightFrom,streetLight}){
     part(-w*.26,h+.79,-4,2.1,1.3,1.9,0x86847c)
     for(let j=0;j<5;j++)part(-w*.26,h+.5+j*.16,-3.04,1.9,.08,.08,metal)
    }
+   // Condenser units: grouped on flat roofs, single ones on brackets between the windows.
+   const unit=(u,v,d,face=0,size=1)=>lod.place(streetPack.models.aircon,new T.Matrix4().compose(
+    new T.Vector3(x+u*cos(turn)+d*sin(turn),y+v,z-u*sin(turn)+d*cos(turn)),
+    new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),turn+face),new T.Vector3(size,size,size)),{limits:[14,45,170]})
+   if(!roof)for(let i=0;i<5;i++)unit(w*(.06+.085*i),h+.12,-2.6-(i%2)*2.1,i%2?PI:0,1.25)
    const flue=w*(rnd()-.5)*.73
    part(flue,h+.98,-3,.68,2.32,.81,stucco)
    part(flue,h+2.17,-3,.87,.13,.98,metal)
    const offset=rnd()>.5?0:1
+   for(let i=1;i<bays;i++){
+    if((i+offset)%3===1||(i-1+offset)%3===1)continue
+    for(let j=0;j<levels;j++)if((i*7+j*5+bays)%4<2)unit(pitch*(i-bays*.5),3.06*j+.35,.27)
+   }
    for(let i=0;i<bays;i++){
     const u=pitch*(i+.5-bays*.5),balcony=(i+offset)%3===1
     if(balcony)for(const edge of [-1,1])part(u+edge*1.41,h*.5,.71,.13,h,1.45,stucco)
