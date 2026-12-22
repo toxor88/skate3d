@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {railFinish,getAbrasion,wearField,motes,landingDust} from './materials.js'
+import {railFinish,getAbrasion,wearField} from './materials.js'
 import * as TS from './topsoul.js'
 import * as GR from './grinds.js'
 import * as DS from './skate-stride.js'
@@ -10,6 +10,8 @@ import {loadAssets} from './dallas/assets.js'
 import {createLighting} from './dallas/lighting.js'
 import {createParkMaterials} from './dallas/park-materials.js'
 import {createSpot} from './dallas/spot.js'
+import {createGrass} from './dallas/grass.js'
+import {createBatching} from './dallas/batching.js'
 import {createScoring,runPoints,goals} from './dallas/scoring.js'
 import {ARC0,ARC1,B0,H,LA,LAND,LAWN,LB,NA,NB,NP,PDS,PS0,PS1,PX,PZ,RAIL,RE,RISE,RS,RUN,SB,SLOPE,STAIR_HALF,TURN,WALL,WALL_IN,WALL_OUT,YL,centre,entryJoints,farS,farY,hillY,hp,kappa,kinks,line,onPath,parkAngle,parkPoint,parkScale,pathDist,phi,railPoint,railSlope,railStretch,railTop,rails,slopeY,smooth,stairY,streetAngle,streetOffset,streetX,streetZ,surf,toPath,toWorld,walkEdges,walkJoints,walkOutline} from './dallas/path.js'
 
@@ -55,72 +57,8 @@ const {sunDir,skyLookup,windTime,sun,skateMapSize,detail,followShadow,isolateSka
 const {reseed,rand,concrete,walk,grass,asphalt,canopyShade,plantNormals,grassLook,hardWear,paint,fence,railSteel,updateRailContact,mergeGeometries,add,worldUV,boxGeo,streetDetails}=createParkMaterials({scene,aniso,qualityLevel,canvasTexture,cement,road,turf,stepLight,lightFrom,wearField,railFinish,windTime,sun,repeat,ssrEnabled})
 // The staircase, walls, fence and the street on top are built in dallas/spot.js.
 const {roadPoint}=createSpot({lightFrom,stepLight,paint,add,cement,hardWear,worldUV,concrete,railSteel,scene,fence,walk,streetDetails,facadeMap,facadeNormal,asphalt,canvasTexture,mergeGeometries,grass,fallenLeaf,fallenMask})
-// ---------------------------------------------------------------- grass tufts
-const tuftMeshes=[]
-// Instanced blade cards on the slopes beside the stairs and on the lawn at the bottom.
-// Normals point up so a tuft is lit exactly like the ground under it.
-{
- const tuftMap=canvasTexture(256,128,(g,w,h)=>{
-  g.clearRect(0,0,w,h)
-  for(let i=0;i<90;i++){
-   const x=10+rand()*(w-20),lean=(rand()-.5)*46,top=h*(.08+rand()*.5),wd=2.2+rand()*3.2
-   const grad=g.createLinearGradient(0,h,0,top)
-   grad.addColorStop(0,`hsl(${88+rand()*8},44%,${29+rand()*6}%)`)
-   grad.addColorStop(1,`hsl(${80+rand()*16},${42+rand()*12}%,${38+rand()*12}%)`)
-   g.fillStyle=grad
-   g.beginPath();g.moveTo(x-wd,h);g.quadraticCurveTo(x+lean*.3,h*.5,x+lean,top);g.quadraticCurveTo(x+lean*.5,h*.55,x+wd,h);g.fill()
-  }
- })
- tuftMap.wrapS=tuftMap.wrapT=T.ClampToEdgeWrapping
- const mat=new T.MeshLambertMaterial({map:tuftMap,alphaTest:.4,side:T.DoubleSide})
- grassLook(mat,true)
- // Two crossed, double-sided cards.
- const pos=[],nor=[],uv=[]
- for(const a of [0,PI/2]){
-  const cx=cos(a)*.5,cz=sin(a)*.5,q=[[-cx,0,-cz,0,0],[cx,0,cz,1,0],[cx,1,cz,1,1],[-cx,1,-cz,0,1]]
-  for(const i of [0,1,2,0,2,3]){pos.push(q[i][0],q[i][1],q[i][2]);nor.push(0,1,0);uv.push(q[i][3],q[i][4])}
- }
- const geo=new T.BufferGeometry()
- geo.setAttribute('position',new T.Float32BufferAttribute(pos,3))
- geo.setAttribute('normal',new T.Float32BufferAttribute(nor,3))
- geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
- let tseed=5
- const tr=()=>(tseed=tseed*16807%2147483647)/2147483647
- const spots=[]
- for(let i=0;i<110000&&spots.length<40000;i++){
-  const ps=tr()*(SB+24),pn=(tr()-.5)*34
-  // dense near the stairs and paths, thinning out further away
-  if(tr()>1.15-abs(pn)/17)continue
-  const [x,z]=toWorld(ps,pn),g=surf(x,z)
-  if(g.kind!=='grass'||pathDist(x,z)<.12||streetOffset(x,z)>-.1)continue
-  // terrain normal, so a tuft is shaded like the slope it stands on
-  const e=.4,gx=(surf(x+e,z).y-surf(x-e,z).y)/(2*e),gz=(surf(x,z+e).y-surf(x,z-e).y)/(2*e)
-  if(abs(gx)>1||abs(gz)>1)continue     // foot of a wall
-  spots.push(x,g.y,z,-gx,1,-gz)
- }
- // one InstancedMesh per 14 m cell, so cells outside the view are culled
- const cells=new Map()
- for(let o=0;o<spots.length;o+=6){
-  const key=Math.floor(spots[o]/14)+','+Math.floor(spots[o+2]/14)
-  if(!cells.has(key))cells.set(key,[])
-  cells.get(key).push(o)
- }
- const m=new T.Matrix4(),q=new T.Quaternion(),tilt=new T.Quaternion(),up=new T.Vector3(0,1,0),nrm=new T.Vector3(),sc=new T.Vector3(),at=new T.Vector3()
- for(const list of cells.values()){
- const tufts=new T.InstancedMesh(geo,mat,list.length)
- for(let i=0;i<list.length;i++){
-  const w=.39+tr()*.39,o=list[i]
-  tilt.setFromUnitVectors(up,nrm.set(spots[o+3],spots[o+4],spots[o+5]).normalize())
-  m.compose(at.set(spots[o],spots[o+1]-.02,spots[o+2]),tilt.multiply(q.setFromAxisAngle(up,tr()*PI)),sc.set(w,.043+tr()**2*.086,w))
-  tufts.setMatrixAt(i,m)
- }
- tufts.count=Math.ceil(list.length*qualityLevel.grass)
- tufts.computeBoundingSphere()
- tufts.receiveShadow=true
- scene.add(tufts);tuftMeshes.push(tufts)
- }
-}
-
+// Grass tufts live in dallas/grass.js.
+const {tuftMeshes}=createGrass({canvasTexture,rand,grassLook,qualityLevel,scene})
 // ---------------------------------------------------------------- park dressing
 const [stoneScan,bushScan,bermudaScan]=await parkAssets
 let foliageMesh
@@ -1058,87 +996,8 @@ function neighbourhood(){
 }
 neighbourhood()
 
-// ---------------------------------------------------------------- static batching
-// The spot is built from thousands of small meshes (fence bars, posts, plates, steps).
-// Everything static is merged per material once, in world space. The rail's top tube stays
-// as it is: its wear shader works in each segment's local coordinates.
-{
- scene.updateMatrixWorld(true)
- const groups=new Map()
- scene.traverse(m=>{
-  const a=m.geometry?.attributes
-  if(!m.isMesh||m.isInstancedMesh||m.material===railSteel||!a.uv||!a.normal||a.color)return
-  const key=m.material.uuid+m.castShadow+m.receiveShadow
-  if(!groups.has(key))groups.set(key,[])
-  groups.get(key).push(m)
- })
- for(const list of groups.values()){
-  if(list.length<2)continue
-  const geo=mergeGeometries(list.map(m=>(m.geometry.index?m.geometry.toNonIndexed():m.geometry.clone()).applyMatrix4(m.matrixWorld)))
-  const mesh=new T.Mesh(geo,list[0].material)
-  mesh.castShadow=list[0].castShadow;mesh.receiveShadow=list[0].receiveShadow
-  for(const m of list){m.removeFromParent();m.geometry.dispose()}
-  scene.add(mesh)
- }
-}
-
-// A small flock crosses the valley in wide turns, alternating flaps and glides.
-// The body and the two articulated wings share one dynamic vertex buffer.
-function makeFlock(){
- const count=9,vertices=new T.BufferAttribute(new Float32Array(count*8*9),3)
- vertices.setUsage(T.DynamicDrawUsage)
- const geo=new T.BufferGeometry().setAttribute('position',vertices)
- const mesh=add(geo,new T.MeshBasicMaterial({color:0x202236,side:T.DoubleSide}),false)
- mesh.frustumCulled=false
- return t=>{
-  let at=0
-  for(let i=0;i<count;i++){
-   const a=t*.105+i*.045-.21
-   const x=28+45*cos(a)+sin(i*54)*5,z=16+66*sin(a)+cos(i*33)*2.5
-   const y=24+sin(i*73)*2.3+2*sin(a*3+i*.3),dx=-sin(a),dz=cos(a)
-   const beat=sin(t*12+i*4)*smooth(sin(t*1.7+i),-.6,.45)
-   for(const side of [-1,1]){
-    const p=(u,v,h)=>vertices.setXYZ(at++,x+dx*u-dz*v*side,y+h,z+dz*u+dx*v*side)
-    p(.36,0,0);p(-.34,0,0);p(-.17,.105,0)
-    const elbow=.17+.26*beat,tip=.12+.51*beat
-    p(.18,0,0);p(-.17,0,0);p(.1,.42,elbow)
-    p(.1,.42,elbow);p(-.17,0,0);p(-.16,.45,elbow)
-    p(.1,.42,elbow);p(-.16,.45,elbow);p(-.21,.86,tip)
-   }
-  }
-  vertices.needsUpdate=true
- }
-}
-// Preserve the finish and window shaders, including spatially varying rail wear.
-if(available){
- const receivers=new Set()
- scene.traverse(({material:m})=>{
-  if(m?.isMeshStandardMaterial&&!m.transparent&&(m.metalness>=.45||m.roughness<.1))receivers.add(m)
- })
- for(const m of receivers){
-  const compile=m.onBeforeCompile,key=m.customProgramCacheKey()
-  m.customProgramCacheKey=()=>key+'-ssr'
-  m.onBeforeCompile=function(shader,r){
-   compile.call(this,shader,r)
-   shader.uniforms.liveReflection=ssrEnabled
-   if(m!==railSteel)shader.fragmentShader='uniform bool liveReflection;\n'+shader.fragmentShader
-   shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
-    #include <opaque_fragment>
-    if(liveReflection)gl_FragColor.a=-roughnessFactor;
-   `)
-  }
- }
-}
-// Smooth cutout edges over MSAA samples as thin leaves cross pixel centres.
-if(hdrOK&&qualityLevel.samples&&renderer.capabilities.maxSamples>1){
- scene.traverse(m=>{
-  if(m.isMesh&&m.layers.isEnabled(0)&&m.material?.alphaTest>0)m.material.alphaToCoverage=true
- })
-}
-const updateFlock=makeFlock()
-if(qualityLevel.samples)motes(scene,sunDir,windTime)
-const dust=qualityLevel.ao?landingDust(scene,windTime):null
-
+// Static batching, the flock, motes and landing dust live in dallas/batching.js.
+const {updateFlock,dust}=createBatching({scene,railSteel,mergeGeometries,add,available,ssrEnabled,hdrOK,qualityLevel,renderer,sunDir,windTime})
 // ---------------------------------------------------------------- riders
 // A = original topsoul (exact game.js values), B = video topsoul. Same physics, same position.
 const riderA=new T.Group(),riderB=new T.Group()
