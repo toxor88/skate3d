@@ -1,0 +1,161 @@
+import * as T from 'three'
+import {smooth} from './path.js'
+
+const {sin,cos,PI,max,min,abs,sqrt,atan}=Math
+
+/**
+ * The far field: flat city ground, a belt of tree crowns that hides its edge and a hazy
+ * skyline of low buildings.
+ */
+export function createFarField({add,canvasTexture,leafMap,mergeGeometries,sky,skyLookup}){
+ // Far field: flat city ground, a belt of tree crowns that hides its edge, and a hazy
+ // downtown skyline down the slope. Each is one merged mesh without shadows.
+ {
+  let fs=23
+  const r=()=>(fs=fs*16807%2147483647)/2147483647
+  add(new T.RingGeometry(74,520,48).rotateX(-PI/2),new T.MeshLambertMaterial({color:0x56633a}),false).position.set(15,-.5,0)
+  // The park boundary is over 100 m away. Bake four different canopies
+  // from the same sprays as the foreground, with stems and gaps between limbs.
+  const beltMap=canvasTexture(2048,512,(g)=>{
+   let state=251
+   const random=()=>(state=state*16807%2147483647)/2147483647
+   for(let j=0;j<4;j++){
+    g.save()
+    g.translate(512*j,0)
+    g.lineCap='round'
+    g.strokeStyle='#40392c';g.lineWidth=14
+    g.beginPath();g.moveTo(256,512);g.lineTo(244,266);g.stroke()
+    for(let b=0;b<12;b++){
+     const x=88+random()*330,y=105+random()*135+abs(x-256)*.45
+     g.strokeStyle='#373224';g.lineWidth=4
+     g.beginPath();g.moveTo(249,376);g.quadraticCurveTo(x,y+76,x,y);g.stroke()
+     for(let k=0;k<16;k++){
+      const size=80+random()*95
+      g.drawImage(leafMap.image,x-size/2+random()*74-37,y-size/2+random()*82-41,size,size)
+     }
+    }
+    g.restore()
+   }
+  })
+  beltMap.wrapS=beltMap.wrapT=T.ClampToEdgeWrapping
+  const belt=[],colors=[]
+  for(let i=0;i<590;i++){
+   const a=r()*PI*2,d=103+r()**1.5*88,x=15+cos(a)*d,z=sin(a)*d
+   if((x<96&&abs(z)<86)||x<-45)continue
+   const h=3.4+r()**1.5*9,w=h*(.68+r()*.73)
+   const crown=new T.PlaneGeometry(w,h).toNonIndexed(),uv=crown.attributes.uv
+   const k=.14+r()*.27
+   for(let j=0;j<uv.count;j++){
+    const v=uv.getY(j),shade=k*(.3+v*.78)
+    uv.setX(j,(i%4+.03+uv.getX(j)*.94)/4)
+    colors.push(shade*.79,shade,shade*.83)
+   }
+   belt.push(crown.rotateY(-PI/2-a).translate(x,h*.5-.85,z))
+  }
+  const boundary=mergeGeometries(belt)
+  boundary.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+  add(boundary,new T.MeshBasicMaterial({map:beltMap,vertexColors:true,alphaTest:.32}),false)
+  // Two overlapping ridgelines beyond the city. Small, irregular notches break up
+  // the silhouette. Vertex shading keeps the distant chaparral cheap.
+  const ridges=[],tones=[]
+  for(let layer=0;layer<2;layer++){
+   const radius=layer?380:448
+   const ridge=a=>{
+    const peak=sin(a*9+layer*7)+.42*sin(a*22)+.17*sin(a*49+2*layer)+.06*cos(a*138)
+    const y=radius*(.12-.039*layer+.034*peak+.018*cos(4*a)+r()*.004)
+    return [15+radius*cos(a),y,radius*sin(a)]
+   }
+   let p=ridge(0)
+   for(let j=1;j<=1200;j++){
+    const q=ridge(j*PI/600),shade=(layer?.57:1)*(.93+.07*smooth(p[1]-q[1],-2,2))
+    for(const [pt,top] of [[p,0],[p,1],[q,1],[p,0],[q,1],[q,0]]){
+     ridges.push(pt[0],top?pt[1]:-3,pt[2])
+     const k=shade*(top?1:.47)
+     tones.push(.23*k,.18*k,.30*k)
+    }
+    p=q
+   }
+  }
+  const ridgeGeo=new T.BufferGeometry()
+  ridgeGeo.setAttribute('position',new T.Float32BufferAttribute(ridges,3))
+  ridgeGeo.setAttribute('color',new T.Float32BufferAttribute(tones,3))
+  add(ridgeGeo,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}),false)
+
+  // Glass, spandrels, recessed windows and evening office lights in one atlas.
+  const facade=canvasTexture(1024,1024,(c,w,h)=>{
+   for(let style=0;style<4;style++){
+    const x0=style*256
+    c.fillStyle=['#354453','#a49489','#253347','#646372'][style]
+    c.fillRect(x0,0,256,h)
+    for(let j=0;j<32;j++){
+     const row=r(),lit=r()<.17
+     c.fillStyle=style===1?'#594e50':'#152336'
+     c.fillRect(x0,j*32,256,style===3?8:3)
+     for(let i=0;i<16;i++){
+      const glow=r()<(lit?.46:.048)
+      const l=17+row*7+(1-j/32)*17+r()*11
+      c.fillStyle=glow?(r()<.4?'#ffe89a':'#ffa764'):'hsl('+(205+style*7)+',25%,'+l+'%)'
+      const x=x0+i*16,y=j*32
+      c.fillRect(x+1,y+4,style===1?10:14,style===1?20:25)
+      c.fillStyle='#151b2d77';c.fillRect(x+1,y+4,14,2+r()*6)
+      c.fillStyle='#f9b9a555';c.fillRect(x+1,y+29,15,1)
+     }
+    }
+   }
+  })
+  const blocks=[],tint=[],trim=[],beacons=[]
+  function tower(a,d,w,h,style){
+   const x=15+cos(a)*d,z=sin(a)*d,turn=r()*.55-.28,depth=w*(.65+r()*.45)
+   const part=(width,height,len,y)=>new T.BoxGeometry(width,height,len).rotateY(turn).translate(x,y,z)
+   const g=new T.BoxGeometry(w,h+2,depth).toNonIndexed(),{uv,normal}=g.attributes
+   const warm=r()*.4,k=.36+r()*.75
+   for(let i=0;i<uv.count;i++){
+    const along=abs(normal.getX(i)),top=abs(normal.getY(i))
+    const windows=min(16,Math.round((along?depth:w)/1.9))
+    uv.setXY(i,(style*16+.05+uv.getX(i)*(windows-.1))/64,(uv.getY(i)*max(1,Math.round(h/3.3))+Math.floor(w*7)%29)/32)
+    const v=k*(top?.42:along?.61:1.25)
+    tint.push(v*(1+warm),v,v*(1-warm))
+   }
+   blocks.push(g.rotateY(turn).translate(x,h/2-1,z))
+   trim.push(part(w+.45,.65,depth+.45,h),part(w*.52,1.3+r()*2,depth*.64,h+.65))
+   if(h>54){
+    trim.push(part(w*.36,4,depth*.48,h+2.6),part(.35,11,.35,h+6))
+    beacons.push(new T.SphereGeometry(.48,6,4).translate(x,h+11.5,z))
+   }
+   if(style===3)for(let y=4;y<h;y+=6.6)trim.push(part(w+.5,.6,depth+.5,y))
+  }
+  // Leave a break between clusters for the sunset and a clear line down the stairs.
+  for(const [a,d,w,h,style] of [
+   [-.42,320,21,47,3],[-.34,295,18,65,2],[-.26,337,29,39,1],[-.18,288,18,50,0],[-.11,305,16,30,3],
+   [.17,314,17,36,1],[.25,290,21,50,3],[.315,343,16,74,0],[.38,285,23,39,1],[.46,321,25,84,2],
+   [.534,294,16,59,0],[.62,312,21,44,3],[.71,340,19,53,2],[.83,290,27,32,1]
+  ])tower(a,d,w,h,style)
+  for(let i=0;i<80;i++)tower(i*PI/40,205+r()*52,14+r()*18,8+r()*15,1+i%3)
+  const city=mergeGeometries(blocks)
+  city.setAttribute('color',new T.Float32BufferAttribute(tint,3))
+  // Reflect the same sky in the dark panes. Warm, lit windows keep
+  // their interior colour. The blocks have already been merged in world space.
+  const glazing=new T.MeshBasicMaterial({map:facade,vertexColors:true})
+  glazing.onBeforeCompile=sh=>{
+   sh.uniforms.citySky={value:sky}
+   sh.uniforms.cityLookup={value:skyLookup}
+   sh.vertexShader='varying vec3 facadeRay;\n'+sh.vertexShader.replace('#include <begin_vertex>',`
+    #include <begin_vertex>
+    facadeRay=reflect(normalize(position-cameraPosition),normal);
+   `)
+   sh.fragmentShader='uniform sampler2D citySky;uniform mat3 cityLookup;varying vec3 facadeRay;\n'+sh.fragmentShader
+    .replace('#include <map_fragment>',`
+     #include <map_fragment>
+     float glass=1.-smoothstep(.0,.13,diffuseColor.r-diffuseColor.b);
+     vec3 ray=normalize(facadeRay);
+     ray.y=max(.015,ray.y);
+     vec3 reflection=texture2D(citySky,equirectUv(cityLookup*ray)).rgb;
+     diffuseColor.rgb+=glass*reflection*vec3(.039,.061,.084)*smoothstep(.015,.26,ray.y);
+    `)
+  }
+  add(city,glazing,false)
+  add(mergeGeometries(trim),new T.MeshBasicMaterial({color:0x393744}),false)
+  add(mergeGeometries(beacons),new T.MeshBasicMaterial({color:new T.Color(4,.05,.01)}),false)
+ }
+ return {}
+}
