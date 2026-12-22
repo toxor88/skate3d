@@ -153,7 +153,8 @@ export function createFurniture({roadPoint,canopyShade,add,mergeGeometries,scene
    for(let y=0;y<height;y+=.24){
     const part=min(.24,height-y),g=new T.BoxGeometry(.045,part,.045).toNonIndexed(),uv=g.attributes.uv
     for(let i=0;i<uv.count;i++)uv.setXY(i,(2+uv.getX(i)*60)/1024,(uv.getY(i)*part/.24*296+4)/1024)
-    posts.push(g.translate(0,y+part/2,0).applyMatrix4(m))
+    // Clear of the plate: a few millimetres would shimmer in the distance.
+    posts.push(g.translate(0,y+part/2,-.06).applyMatrix4(m))
    }
   }
   const stand=(x,y,z,turn,lean=.012)=>new T.Matrix4().makeRotationY(turn).multiply(new T.Matrix4().makeRotationZ(lean)).setPosition(x,y,z)
@@ -162,14 +163,14 @@ export function createFurniture({roadPoint,canopyShade,add,mergeGeometries,scene
   for(const [a,b,face,turn] of [[27,2.45,SPEED,along],[-26,12.0,SPEED,along+PI],[-11.5,2.45,PARKING,along+PI/2],[15,2.45,PARKING,along+PI/2]]){
    const [x,z]=roadPoint(a,b),m=stand(x,H,z,turn,.02*sin(a))
    post(m,2.85)
-   plates.push(plate(.61,.762,face,.04).translate(0,2.44,.026).applyMatrix4(m))
+   plates.push(plate(.61,.762,face,.04).translate(0,2.44,0).applyMatrix4(m))
   }
   {
    // the notice at the head of the stairs, readable from the street
    const [x,z]=toWorld(-1.6,3.15),m=stand(x,H,z,-phi(-1.6)-PI/2)
    post(m,3)
-   plates.push(plate(.46,.61,PARKING,.03).translate(0,2.35,.026).applyMatrix4(m))
-   for(const side of [0,PI])plates.push(plate(.92,.176,NAME,.012).translate(0,3.1,.004).rotateY(side).applyMatrix4(m))
+   plates.push(plate(.46,.61,PARKING,.03).translate(0,2.35,0).applyMatrix4(m))
+   for(const side of [0,PI])plates.push(plate(.92,.176,NAME,.012).translate(0,3.1,.002).rotateY(side).translate(0,0,-.06).applyMatrix4(m))
   }
   const film=new T.MeshStandardMaterial({map:faces,roughness:.42,metalness:.1,emissive:0xffffff,emissiveMap:faces,emissiveIntensity:.035})
   add(mergeGeometries(plates),film)

@@ -23,3 +23,10 @@ https://polyhaven.com/a/modular_electricity_poles
 https://polyhaven.com/a/exterior_aircon_unit
 https://polyhaven.com/a/utility_box_01
 Changes: assembled and scaled, one shared 2K texture atlas, three levels of detail.
+
+trees.glb
+Poly Haven, CC0 1.0 (public domain), https://creativecommons.org/publicdomain/zero/1.0/
+https://polyhaven.com/a/tree_small_02
+https://polyhaven.com/a/island_tree_02
+Changes: simplified wood, leaves replaced by cards photographed from the scanned crown, wind and
+shade weights, three levels of detail.

@@ -30,6 +30,8 @@ export function createPack(){
     .setAttribute('POSITION',acc('VEC3',p.pos)).setAttribute('NORMAL',acc('VEC3',p.nor)).setAttribute('TEXCOORD_0',acc('VEC2',p.uv))
     .setIndices(acc('SCALAR',p.pos.length/3>65535?p.index:new Uint16Array(p.index)))
    // sway(x,y,z) -> 0..1, stored as a second UV set
+   // extra: ready-made pairs per vertex (every vertex must be used)
+   if(part.extra)prim.setAttribute('TEXCOORD_1',acc('VEC2',part.extra))
    if(part.sway){
     const sway=new Float32Array(p.pos.length/3*2)
     for(let i=0;i<sway.length;i+=2)sway[i]=part.sway(...p.pos.subarray(i*1.5,i*1.5+3))

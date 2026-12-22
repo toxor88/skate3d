@@ -7,12 +7,11 @@ const {sin,cos,PI,max,min,abs,sqrt,atan}=Math
  * Trees, palms, shrubs and the drought-tolerant planting, merged per material and
  * added to the scene. Uses the seeded park layout random stream in a fixed order.
  */
-export function createTrees({reseed,trunkScan,leafPhoto,leafMask,canvasTexture,plantNormals,windTime,sunDir,qualityLevel,canopyShade,rand,add,mergeGeometries,sun,roadPoint,palmPack,lod,scene,bermudaScan,stoneScan,bushScan,cement}){
+export function createTrees({reseed,leafPhoto,leafMask,canvasTexture,plantNormals,windTime,sunDir,qualityLevel,canopyShade,rand,add,mergeGeometries,sun,roadPoint,palmPack,treePack,lod,scene,bermudaScan,stoneScan,bushScan,cement}){
  let foliageMesh
- const trunks=[],cores=[],blobs=[]
+ const cores=[],blobs=[]
  // The layout seed is independent of the number of strokes used by other textures.
  reseed(353973178)
- const bark=new T.MeshStandardMaterial({...trunkScan,color:new T.Color(1.35,1.35,1.35),roughness:.92})
  const core=new T.MeshLambertMaterial({color:0x26301f})
  // Assemble a single cutout from the three pinnate sprays of the jacaranda
  // scan. Only the resulting foliage map is sent to the GPU.
@@ -47,16 +46,19 @@ export function createTrees({reseed,trunkScan,leafPhoto,leafMask,canvasTexture,p
  const foliage=new T.MeshLambertMaterial({map:leafMap,alphaTest:.27,vertexColors:true})
  // Wind strength increases along the spine of a frond. Bend only foliage,
  // leaving the trunk and the point where each frond attaches stationary.
- function breeze(mat,palm){
+ // kind: '' = merged world-space cards, 'palm' / 'crown' = batched models with sway (and shade) in uv1.
+ function breeze(mat,kind){
+  const palm=kind==='palm',model=!!kind
   mat.side=T.DoubleSide
   mat.onBeforeCompile=shader=>{
    plantNormals(shader)
    shader.uniforms.windTime=windTime
    // Thin leaflets lose coverage in the smaller mip levels. Restore it with distance.
-   if(palm)shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+   if(model)shader.fragmentShader=(palm?'':'varying float crownShade;\n')+shader.fragmentShader.replace('#include <map_fragment>',`
     #include <map_fragment>
     vec2 footprint=fwidth(vMapUv)*2048.;
     diffuseColor.a*=1.+.3*max(0.,log2(max(footprint.x,footprint.y)));
+    ${palm?'':'diffuseColor.rgb*=crownShade;'}
    `)
    // Forward scattering through sunlit leaf tips, strongest in backlight.
    shader.uniforms.toSun={value:sunDir}
@@ -67,18 +69,19 @@ export function createTrees({reseed,trunkScan,leafPhoto,leafMask,canvasTexture,p
     outgoingLight+=diffuseColor.rgb*vec3(1.48,.93,.34)*through*(.14+.92*rim);
     #include <opaque_fragment>
    `)
-   shader.vertexShader='uniform float windTime;\n'+(palm?'attribute vec2 uv1;\n':'')+shader.vertexShader.replace('#include <begin_vertex>',`
+   shader.vertexShader='uniform float windTime;\n'+(model?'attribute vec2 uv1;\n'+(palm?'':'varying float crownShade;\n'):'')+shader.vertexShader.replace('#include <begin_vertex>',`
     #include <begin_vertex>
-    ${palm?'vec2 anchor=batchingMatrix[3].xz;':'vec2 anchor=position.xz;'}
-    float phase=dot(anchor,vec2(.48,.31))${palm?'+position.x*.5':''};
+    ${model?'vec2 anchor=batchingMatrix[3].xz;':'vec2 anchor=position.xz;'}
+    ${kind==='crown'?'crownShade=uv1.y;':''}
+    float phase=dot(anchor,vec2(.48,.31))${palm?'+position.x*.5':model?'+position.x*.9+position.y*.6':''};
     float gust=sin(windTime*1.35+phase)+.38*sin(windTime*3.1+phase*2.7);
-    float amount=${palm?'uv1.x*.13':'.036'};
+    float amount=${palm?'uv1.x*.13':model?'uv1.x*.055':'.036'};
     transformed+=amount*vec3(gust,.4*cos(windTime*1.75+phase),.6*gust);
    `)
   }
-  mat.customProgramCacheKey=()=>palm?'palmWind':'leafWind'
+  mat.customProgramCacheKey=()=>kind+'LeafWind'
  }
- breeze(foliage,false)
+ breeze(foliage,'')
  // Foliage = alpha-tested leaf cards around each canopy blob. Normals point away from the
  // blob centre so a crown shades as one soft volume. Use a separate layout seed.
  let leafSeed=11
@@ -112,76 +115,33 @@ export function createTrees({reseed,trunkScan,leafPhoto,leafMask,canvasTexture,p
   if(background||qualityLevel.samples)return
   const b=new T.IcosahedronGeometry(r*.81,x>SB+28||!qualityLevel.samples?0:1);b.scale(1,.72,1);b.translate(x,y,z);blobs.push(b)
  }
- const up=new T.Vector3(0,1,0),bd=new T.Vector3(),bq=new T.Quaternion()
- function branch(x0,y0,z0,x1,y1,z1,r){
-  const start=new T.Vector3(x0,y0,z0),end=new T.Vector3(x1,y1,z1)
-  const reach=start.distanceTo(end)
-  const bend=sin(x1*37+z1*21)*min(.27,reach*.18)
-  const mid=start.clone().lerp(end,.5)
-  mid.x+=bend;mid.z-=bend*.6;mid.y-=reach*.08
-  const curve=new T.QuadraticBezierCurve3(start,mid,end)
-  const distant=x0>SB+27||abs(z0)>23
-  const simplify=distant||!qualityLevel.samples
-  const segments=simplify?2:r>.1?5:3,sides=simplify?5:r>.1?9:6
-  const g=new T.TubeGeometry(curve,segments,1,sides,false)
-  const {position,normal,uv}=g.attributes
-  for(let i=0;i<position.count;i++){
-   const t=uv.getX(i),v=uv.getY(i)
-   const radius=r*(1.-t*.57+.12*cos(6*PI*v+t)+.24*(1-t)**8)
-   const p=curve.getPointAt(t)
-   p.addScaledVector(bd.fromBufferAttribute(normal,i),radius)
-   position.setXYZ(i,p.x,p.y,p.z)
-   uv.setXY(i,v,t*reach/1.81)
-  }
-  trunks.push(g)
+ const up=new T.Vector3(0,1,0),bq=new T.Quaternion()
+ const tints=[[1.24,1.12,.88],[.87,1.09,.94],[1.02,1.12,.81]]
+ // Scanned trees from the model pack (positions in path coordinates s, n).
+ const treeLimits=[15,40,420]
+ function plantTree(x,y,z,name,height){
+  const model=treePack.models[name],size=height/(name==='tree0'?9:6.5)
+  // The second scan includes a disc of sand around the trunk: bury it.
+  y-=name==='tree0'?.12:.34*size
+  const matrix=new T.Matrix4().compose(new T.Vector3(x,y,z),new T.Quaternion().setFromAxisAngle(up,rnd()*2*PI),new T.Vector3(size,size*(.93+.16*rnd()),size))
+  const dry=rnd()
+  lod.place(model,matrix,{limits:treeLimits,color:new T.Color(.86+.34*dry,.94+.12*dry,.95-.25*dry)})
  }
- const tints=[[1.24,1.12,.88],[.87,1.09,.94],[1.02,1.12,.81]],pineTint=[.54,.8,.82]
- // positions in path coordinates (s, n)
  function tree(ps,pn,s=1,kind=0){
   const [x,z]=toWorld(ps,pn)
   if(pathDist(x,z)<3.6*s)return
-  const y=surf(x,z).y-.05
+  // The other park dressing shares this random stream: draw as many numbers as before.
+  for(let i=[36,16,0][kind];i>0;i--)rand()
+  // No trees on the paved car park.
+  if(x>SB+38&&x<SB+80&&z>-25&&z<-4)return
+  const y=surf(x,z).y
   canopyShade(x,z,2.8*s,.8)
   if(ps>SB+6){
    for(let j=1;j<=6;j++)canopyShade(x-j*1.55*s,z-j*.1*s,(.8+.41*j)*s,.42)
   }
-  const density=ps>SB+30?.38:1      // far trees: fewer, larger cards
-  if(kind===2){
-   const t=new T.CylinderGeometry(.12*s,.18*s,3*s,9);t.translate(x,y+1.5*s,z);trunks.push(t)
-   for(let k=0;k<3;k++){
-    const R=(2.1-k*.55)*s,hh=2.6*s,base=y+(2.6+k*1.5)*s-hh/2
-    const c=new T.ConeGeometry(R*.5,hh,8);c.translate(x,base+hh/2,z);cores.push(c)
-    if(!qualityLevel.samples){
-     const b=new T.ConeGeometry(R*.85,hh,8);b.translate(x,base+hh/2,z);blobs.push(b)
-    }
-    const n=Math.round(46*density)
-    for(let j=0;j<n;j++){
-     const h=rnd()**1.4,a=rnd()*2*PI,rad=R*(1-h)*(.72+.34*rnd())
-     card(x+cos(a)*rad,base+h*hh-.1*s,z+sin(a)*rad,cos(a),.75,sin(a),R*(.3+.14*rnd())/sqrt(density),(.55+.45*h)*(.8+.4*rnd()),pineTint)
-    }
-   }
-   return
-  }
-  // A forked, tapering trunk. Offset each secondary crown along its own
-  // scaffold limb rather than placing all the foliage over a straight pole.
-  const h=(kind?4.5:8)*s
-  const mx=x+(rnd()-.5)*s*.66,mz=z+(rnd()-.5)*s*.66,my=y+h*.46
-  branch(x,y-.22,z,mx,my,mz,.245*s)
-  const n=kind?4:7,tint=tints[kind?1:Math.floor(rand()*2)*2]
-  for(let k=0;k<n;k++){
-   const r=(kind?1.52:1.26+rand()*.83)*s
-   const bx=x+(rand()-.5)*3.9*s,by=y+h*(kind?.88:.68)+rand()*h*(kind?.35:.48),bz=z+(rand()-.5)*3.9*s
-   const jx=mx+(bx-mx)*.72,jy=my+(by-my)*.39,jz=mz+(bz-mz)*.72
-   const fork=.05+.52*(k/n)
-   branch(mx+(x-mx)*fork*.08,my-h*fork*.14,mz+(z-mz)*fork*.08,jx,jy,jz,.114*s)
-   branch(jx,jy,jz,bx,by,bz,.072*s)
-   crown(bx,by,bz,r,tint,density)
-   if(density===1){
-    const a=2.4*k,fx=bx+cos(a)*r*.96,fz=bz+sin(a)*r*.96
-    branch(jx,jy,jz,fx,by-r*.18,fz,.047*s)
-    crown(fx,by-r*.18,fz,r*.63,tint,.83)
-   }
-  }
+  // Crowns are about 1.25 (tree1) and 1 (tree0) times as wide as high: keep them off the stairs.
+  const room=(pathDist(x,z)-2.4)*(kind===1?1.55:2)
+  plantTree(x,y,z,kind===1?'tree1':'tree0',min([9.4,6.1,7.4][kind]*s,max(4,room)))
  }
  tree(-2.2,8.5,1.1,1);tree(-13.5,-9,1.2);tree(-23,7,1);tree(-19,-6,1.3);tree(-28,15,.9,2);tree(-16,-17,1.1,1)
  tree(5,10.5,.9,1);tree(9,-11,1);tree(6,-13,.8,2);tree(15,12,1.1,1);tree(17,-10,1.2)
@@ -190,20 +150,15 @@ export function createTrees({reseed,trunkScan,leafPhoto,leafMask,canvasTexture,p
   if(z>-1&&z<5)continue
   tree(x,z,.8+rand()*.6,Math.floor(rand()*3))
  }
- // Separate random stream so roadside planting cannot move existing palms.
- function streetTree(x,z,scale){
-  const y=hillY(x,z)
-  branch(x,y-.25,z,x+.25,y+3.1*scale,z,.18*scale)
-  for(let k=0;k<5;k++){
-   const a=k*2.4+.12*x
-   const radius=scale*(k===4?.4:1.55)
-   const px=x+radius*cos(a),pz=z+radius*sin(a)
-   const py=y+scale*(k===4?6.75:4.65+rnd()*1.25)
-   branch(x+.21,y+2.55*scale,z,px,py,pz,.085*scale)
-   crown(px,py,pz,scale*(1.55+.58*rnd()),tints[k%3],.53,true)
-  }
+ for(const [x,z,r] of [[-36,-33,1.05],[-33,-21,.89],[-37,-3,1.25],[-31,12,.84],[-38,23,1.18],[-22,-39,1.12],[-4,-35,.92],[12,-42,1.31],[26,-38,.96],[45,-39,1.25]])
+  plantTree(x,hillY(x,z),z,'tree0',8.3*r)
+ {
+  const {materials}=treePack
+  const leaf=new T.MeshLambertMaterial({map:materials.leaf.map,color:new T.Color(1.9,1.72,1.35),alphaTest:.35})
+  breeze(leaf,'crown')
+  materials.leaf=leaf
+  materials.bark.color.setRGB(1.35,1.3,1.25)
  }
- for(const [x,z,r] of [[-36,-33,1.05],[-33,-21,.89],[-37,-3,1.25],[-31,12,.84],[-38,23,1.18],[-22,-39,1.12],[-4,-35,.92],[12,-42,1.31],[26,-38,.96],[45,-39,1.25]])streetTree(x,z,r)
  // Irregular clusters of evergreen shrubs break up the foundations.
  for(let i=0;i<88;i++){
   const x=i<40?-39+rnd()*2:(i-40)*1.78-33,z=i<40?i*1.72-38:-42+rnd()*2
@@ -211,7 +166,7 @@ export function createTrees({reseed,trunkScan,leafPhoto,leafMask,canvasTexture,p
   const r=.78+rnd()*.82
   crown(x,hillY(x,z)+.43*r,z,r,tints[1],.54,true)
  }
- add(mergeGeometries(trunks),bark);add(mergeGeometries(cores),core)
+ add(mergeGeometries(cores),core)
  function buildFoliage(){
   const g=new T.BufferGeometry()
   g.setAttribute('position',new T.Float32BufferAttribute(F.pos,3))
@@ -263,7 +218,7 @@ export function createTrees({reseed,trunkScan,leafPhoto,leafMask,canvasTexture,p
   for(let x=SB+40;x<SB+79;x+=7.6)palm(x+r(),-3.6,10+r()*3)
   // The photographed fronds were lit by an overcast sky; lift them to the level's evening light.
   const leaf=new T.MeshLambertMaterial({map:materials['palm-leaf'].map,color:new T.Color(1.75,1.7,1.25),alphaTest:.4})
-  breeze(leaf,true)
+  breeze(leaf,'palm')
   materials['palm-bark'].color.setRGB(1.5,1.4,1.3)
   materials['palm-leaf']=leaf
  }
