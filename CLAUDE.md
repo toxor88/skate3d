@@ -27,5 +27,29 @@
 - Run the dev server and check the browser console after every change.
 - Look things up with the Three.js Resources MCP (threejsresources) when unsure of an API.
 
+## Dallas layout (dallas.js + dallas/)
+`dallas.js` is the entry point: it wires the modules, then owns the rider state, input, simulation step,
+HUD and the main loop. Everything else lives in `dallas/`, one concern per file:
+
+- Geometry: `path.js` (stair profile, plan curve, terrain, `surf`), `spot.js` (stairs, walls, fence, street),
+  `grass.js`, `trees.js`, `furniture.js`, `cars.js`, `far-field.js`, `neighbourhood.js`
+- Rendering: `env.js` (renderer, scene, post targets, SSR/PCSS toggles), `assets.js` (all loading),
+  `lighting.js` (sun, sky, haze, skate shadow rig), `park-materials.js`, `skate-finish.js`, `batching.js`
+- Gameplay: `scoring.js`, `camera.js`, `free-camera.js`, `poses.js`; trick logic is shared with `game.js` in `grinds.js`
+
+Rules for these modules:
+- Each is a factory (`createX({...deps})`) that receives what it needs and returns what the rest uses.
+  The order of the calls in `dallas.js` is the build order.
+- The park layout uses one seeded random stream (`rand`, `reseed` in `park-materials.js`). Moving or
+  reordering code that calls it changes the scenery, so check with `npm run visual:check`.
+- A new file in `dallas/` needs no allowlist change (`server.mjs` and `build-pages.mjs` take the folder).
+
+Checks, run after every change:
+- `npm run check`: `dallas-check` (simulation, traces, shadow rig), `stride-check`, `typecheck`.
+  `TRACE_OUT=file node dallas-check.mjs` dumps the simulation traces for a frame-by-frame comparison.
+- `npm run visual:save` before a refactor, `npm run visual:check` after: three deterministic views
+  rendered in headless Edge and compared pixel by pixel (Windows only, one Edge at a time).
+- Type-check a module with `// @ts-check` on its first line; `tsconfig.json` already includes `dallas/*.js`.
+
 # Claude Code
 - Use the threejs skill when the task touches WebGPU, TSL or loaders.
