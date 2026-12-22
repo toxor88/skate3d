@@ -2730,7 +2730,8 @@ function reset(){
  demo=null
  camInit=true
 }
-function trickName(){return GR.trickName(S.G)}
+// A fakie grind is an alley-oop. Airborne, the facing the rider will land with is takeoffFakie.
+function trickName(){return GR.trickName(S.G,S.mode==='air'?S.takeoffFakie:S.fakie)}
 // game.js works in rail-aligned coordinates; on the curve that is (n, heading relative to the path).
 const relHeading=()=>S.heading-phi(S.mode==='grind'?S.rs:S.takeoffS)
 const railCtx=rail=>rail&&{railZ:rail.n,takeoffZ:S.takeoffN,heading:relHeading(),takeoffFakie:S.takeoffFakie}
@@ -2742,7 +2743,12 @@ function spinLabel(rail){
  if(!S.rotation)return ''
  const amount=Math.abs(S.rotation)===PI?'180':'360'
  // In-spin: rotating toward the rail (rail on the left → turn left).
- if(rail)return amount+' '+(Math.sign(S.rotation)===railSide(rail)?'Inspin':'Outspin')+' '
+ if(rail){
+  const inspin=Math.sign(S.rotation)===railSide(rail)
+  // A 180 inspin always lands alley-oop, and the "AO" in the trick name already says so.
+  if(inspin&&abs(S.rotation)===PI&&S.takeoffFakie)return ''
+  return amount+' '+(inspin?'Inspin':'Outspin')+' '
+ }
  return (S.rotation<0?'← ':'→ ')+amount+'° '
 }
 function planRail(v){
@@ -2852,7 +2858,7 @@ function startSpin(rotation){
  if(S.target)GR.resolvePlateGrind(S.G,railCtx(S.target.rail))
  S.startSpin=S.flight
  const label=spinLabel(S.target?.rail).trim()
- S.result=S.lastRail?S.result+' · '+label:label
+ if(label)S.result=S.lastRail?S.result+' · '+label:label
 }
 function halfTurn(dir){
  if(S.mode==='air'){
@@ -3235,7 +3241,8 @@ function rollingStance(i){
 function poseFor(ver,i){
  const side=i?-1:1,st=rollingStance(i)
  const backwards=S.mode==='grind'?S.fakie:S.takeoffFakie
- const dir=backwards?-1:1
+ // The rider is already turned around in fakie: the stance is the forward one (dir 1).
+ const dir=1
  const ctx={backwards,approach:S.approach,heading:S.heading}
  const video=ver==='video'&&GR.isTopsoul(S.G)
  const plate=S.G.plateSide

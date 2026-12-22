@@ -1,5 +1,6 @@
 import * as T from 'three'
 import * as DS from './skate-stride.js'
+import * as GR from './grinds.js'
 import {loadMaterials,plazaOcclusion,mountFinish} from './materials.js'
 
 const gpu=!!T.WebGPURenderer
@@ -154,55 +155,28 @@ function surface(x,z){
  return 0
 }
 let topsideView=0,grooveView=0,cameraSlide=0,lane=0,grind,origin,vy,skip,falling
-let target=null,plateSide=0,contactTime=0,offset=0
-let topside=false,mizou=false,makio=false,reverseFoot=false
-let groove=null
-let plateInput=null
-function clearGrindInput(){
- plateInput=null
- plateSide=0
- groove=null
- topside=mizou=makio=reverseFoot=false
-}
+let target=null,contactTime=0,offset=0
+// The selected trick lives in one Grind object, shared with the Dallas game (grinds.js).
+const G=GR.newGrind()
+// Key that reverses the other skate and picks the bare plate foot (E here, X in Dallas).
+const REVERSE_KEY='KeyE'
+const clearGrindInput=()=>GR.clearGrindInput(G)
 let edge=1,edgeShift=0,takeoffZ=0,approach=1
-// +1 means the low-Z edge. Freeze the approach before landing assistance.
-function approachSide(o){
- const delta=o.z+(!o.rail?o.width/2:0)-takeoffZ
- return Math.abs(delta)>.025?Math.sign(delta):Math.sign(sin(heading))||Math.sign(cos(heading))
-}
 let takeoffFakie=false
-function plateOrientation(){
- return (topside?-1:1)*(takeoffFakie?-1:1)
-}
-function requiredSide(){
- return -plateSide*plateOrientation()
-}
-function straightRail(o){
- return o.rail&&Math.abs(takeoffZ-o.z)<=.025&&Math.abs(sin(heading))<=sin(T.MathUtils.degToRad(2))
-}
+// Obstacle -> the rail geometry grinds.js works with. A ledge is centred half a width in from z.
+const railCtx=o=>o&&{railZ:o.z+(o.rail?0:o.width/2),takeoffZ,heading,takeoffFakie,ledge:!o.rail}
+// +1 means the low-Z edge. Freeze the approach before landing assistance.
+const approachSide=o=>GR.approachSide(railCtx(o))
+const requiredSide=()=>GR.requiredSide(G,takeoffFakie)
 // The approach selects the plate foot. The opposite arrow reverses the other skate.
 // Keep the input through takeoff even if the player already released the arrows.
-function resolvePlateGrind(o){
- if(!plateInput||!o)return
- const {arrow,reverseOnRail}=plateInput
- if(straightRail(o)){
-  plateSide=reverseOnRail?-arrow:arrow
- }else{
-  plateSide=approachSide(o)*Math.sign(cos(heading))*plateOrientation()
- }
- reverseFoot=arrow!==plateSide
-}
-function wrongSide(o){
- if(!plateSide||!o||plateInput||straightRail(o))return false
- const center=o.z+(!o.rail?o.width/2:0)
- // Relative to travel, before the jump or any magnetic correction.
- return (takeoffZ-center)*Math.sign(cos(heading))*requiredSide()<=0
-}
+const resolvePlateGrind=o=>GR.resolvePlateGrind(G,railCtx(o))
+const wrongSide=o=>GR.wrongSide(G,railCtx(o))
 function sideHint(){
  return trickName()+' • '+(requiredSide()<0?'Balról':'Jobbról')+' érkezz'
 }
 function ledgeSide(){
- return plateSide||groove ? approach : 1
+ return G.plateSide||G.groove ? approach : 1
 }
 function planGrind(v){
  const p=rider.position,vx=speed*cos(heading)
@@ -251,34 +225,21 @@ function recordTrick(name){
 function recordSpin(){
  if(rotation)recordTrick(Math.abs(rotation)===PI?'180°':'360°')
 }
-function readChord(code){
- if(code==='KeyF')return {code,input:new Set()}
- if(!code.startsWith('Arrow')&&!code.startsWith('Shift')&&code!=='KeyE')return
- if(![...keys].some(k=>k.startsWith('Arrow')))return
- const input=new Set(keys)
- // Last pressed direction wins briefly overlapping key presses.
- if(code==='ArrowLeft')input.delete('ArrowRight')
- if(code==='ArrowRight')input.delete('ArrowLeft')
- if(code==='ArrowUp')input.delete('ArrowDown')
- if(code==='ArrowDown')input.delete('ArrowUp')
- return {code,input}
-}
+const readChord=code=>GR.readChord(code,keys,REVERSE_KEY)
 function selectChord(chord,obstacle){
- clearGrindInput()
- selectGrind(chord.code,chord.input)
- resolvePlateGrind(obstacle)
+ GR.selectChord(G,chord,fakie,railCtx(obstacle),REVERSE_KEY)
 }
 function enterGrindCamera(){
  cameraExit=null
  cameraEntry={time:0,grooveView,topsideView,cameraSlide}
 }
 function changeTrick(chord){
- const previous={plateInput,plateSide,groove,topside,mizou,makio,reverseFoot}
+ const previous=GR.copyGrind(G)
  for(let i=0;i<2;i++)placeGrindFoot(switchFrom[i],i?-1:1,1)
  takeoffFakie=fakie
  selectChord(chord,grind)
  if(wrongSide(grind)||trickName()===result){
-  ({plateInput,plateSide,groove,topside,mizou,makio,reverseFoot}=previous)
+  Object.assign(G,previous)
   return
  }
  switchTime=0
@@ -394,45 +355,11 @@ function reset(){
 }
 reset()
 function selectGrind(code='',input=keys){
- const up=input.has('ArrowUp'),down=input.has('ArrowDown')
- const shift=input.has('ShiftLeft')||input.has('ShiftRight')
- const side=Number(input.has('ArrowRight'))-Number(input.has('ArrowLeft'))
- if(side&&(!plateSide||code.startsWith('Arrow')||code.startsWith('Shift')||code==='KeyE')){
-  groove=null
-  mizou=down
-  topside=shift
-  // Up selects Soul/Acid, down selects Mizou/Pornstar. Shift selects the topside pair.
-  const paired=mizou||up
-  plateInput=paired?{arrow:side,reverseOnRail:input.has('KeyE')}:null
-  plateSide=side
-  reverseFoot=false
-  makio=!mizou&&!up
-  resolvePlateGrind(target)
- }
- else if(!side&&(up||down)){
-  // Keep a buffered combination when the player releases one arrow before takeoff.
-  const vertical=code==='ArrowDown'||code==='ArrowUp'
-  if(plateSide&&!vertical)return
-  if(!groove||vertical||code.startsWith('Shift')){
-   clearGrindInput()
-   const farv=up&&(!down||code==='ArrowUp')
-   groove={farv,backside:shift}
-  }
- }
- else if(!groove&&!plateSide&&input.has('KeyE'))plateSide=fakie?-1:1
+ GR.selectGrind(G,code,input,fakie,railCtx(target),REVERSE_KEY)
 }
-function grooveDirection(){
- return (groove.backside?1:-1)*approach*Math.sign(cos(heading))
-}
+// A fakie grind is an alley-oop. Airborne, the facing the rider will land with is takeoffFakie.
 function trickName(){
- if(groove)return (groove.backside?'Backside ':'')+(groove.farv?'Farv':'Royale')
- if(!plateSide)return 'Frontside'
- const side=plateSide<0?'Bal ':'Jobb '
- if(mizou&&reverseFoot)return side+(topside?'Top Pornstar':'Pornstar')
- if(reverseFoot)return side+(topside?'Top Acid':'Acid')
- if(makio)return side+(topside?'Fishbrain':'Makio')
- if(mizou)return side+(topside?'Sweatstance':'Mizou')
- return side+(topside?'Topsoul':'Soul')
+ return GR.trickName(G,!!(grind||flight<0?fakie:takeoffFakie))
 }
 onkeydown=e=>{
  if(comparison?.playing)return
@@ -485,9 +412,9 @@ function step(dt){
   const entry=cameraEntry
   entry.time+=dt
   const t=T.MathUtils.smoothstep(entry.time,0,cameraBlendTime)
-  grooveView=T.MathUtils.lerp(entry.grooveView,groove?grooveDirection():0,t)
-  topsideView=T.MathUtils.lerp(entry.topsideView,topside?plateSide*(fakie?-1:1):0,t)
-  cameraSlide=T.MathUtils.lerp(entry.cameraSlide,groove||topside?0:edge,t)
+  grooveView=T.MathUtils.lerp(entry.grooveView,G.groove?GR.grooveDirection(G,{approach,heading}):0,t)
+  topsideView=T.MathUtils.lerp(entry.topsideView,G.topside?G.plateSide*(fakie?-1:1):0,t)
+  cameraSlide=T.MathUtils.lerp(entry.cameraSlide,G.groove||G.topside?0:edge,t)
   if(t===1)cameraEntry=null
  }
  impact=max(0,impact-dt)
@@ -615,54 +542,12 @@ function step(dt){
   poses:!fakie&&stride.blend>0?[rollingStance(0),rollingStance(1)]:null,ground:rolling,mode:grind?'grind':rolling?'ground':'air',
   blend:fakie?0:stride.blend,legacyAngle:spin,legacyRate:(fakie?1:-1)*speed/.029,terrain:rollingFloor})
 }
+// Blend the foot toward the pose grinds.js computes for the selected trick.
 function placeGrindFoot(foot,side,blend){
- const backwards=grind?fakie:takeoffFakie
- const dir=backwards?-1:1
- const soul=side===plateSide
- const mirror=groove?grooveDirection():1
- const onRail=(grind||target).rail
- // Leave about 1 cm between the Aeon shells in Pornstar. The rear boot
- // sits at a different angle on a ledge, and faces the other way in fakie.
- const mizouSpacing=!reverseFoot ? .70 : topside ? .38
-  : backwards ? (onRail ? .354 : .33) : (onRail ? .40 : .37)
- const xGoal=groove ? side*.25*dir*mirror : makio ? (soul ? 0 : -.16*dir) : mizou ? (soul ? .5 : -.5)*mizouSpacing*dir : plateSide ? (soul ? -1 : 1)*(topside ? .30 : .215)*dir : -side*.215
+ const p=GR.grindPose(G,side,{backwards:grind?fakie:takeoffFakie,approach,heading,onRail:!!(grind||target).rail,edge})
  const mix=(a,b)=>T.MathUtils.lerp(a,b,blend)
-
- // Acid keeps the trailing Soul foot and loads the leading outside groove.
- const acidLead=reverseFoot&&!mizou&&!soul
- const angled=plateSide&&!mizou&&!makio&&!reverseFoot
- const rearMizou=mizou&&!soul
- // Reverse both yaw and local bank to keep the rear cuff leaning toward the front foot.
- const rearDirection=reverseFoot?-plateSide:plateSide
- // Farv loads the outer edge of the leading skate, Royale the trailing one.
- const grooveRoll=(groove?.farv?mirror:-mirror)*T.MathUtils.degToRad(42)
- const banked=groove||rearMizou
- const roll=acidLead ? side*T.MathUtils.degToRad(35) : topside&&angled&&!soul ? plateSide*T.MathUtils.degToRad(30) : groove ? grooveRoll : soul?side*T.MathUtils.degToRad(topside?75:25):rearMizou?rearDirection*dir*T.MathUtils.degToRad(56):0
- // Ordinary soul grinds rest on the underside of the outer plate.
- const plateY=.065,plateZ=side*.048
- // Clearance measured on the Aeon FBX meshes at the ledge lip.
- const acidLift=onRail ? .0252 : topside ? .0242 : .0235
- const pornstarLift=onRail ? (backwards ? .0393 : .0461)
-  : topside ? (backwards ? .0432 : .0474) : (backwards ? .0449 : .0494)
- const farvLift=onRail ? (side===mirror ? .028 : .0282) : .0312
- const ledgeLift=groove?.farv ? farvLift
-  : rearMizou&&reverseFoot ? pornstarLift
-  : acidLead ? acidLift
-  : !onRail ? (soul ? .011 : angled ? (topside ? .0271 : .022) : groove ? .0318 : rearMizou ? (topside ? .0449 : .0433) : .0085)
-  : (topside ? (rearMizou ? .0393 : .0304) : makio&&soul ? .0102 : banked ? .03 : 0)
- // At 75 degrees the frame rests on top and the plate hooks over the side.
- // Aeon FBX contact offsets relative to the rider (35 mm below the lip),
- // fitted separately to the 33 mm rail radius and the 11 mm ledge bevel.
- const topFoot=topside&&soul
- const yGoal=topFoot ? (onRail ? .0503 : .0516)
-  : ledgeLift+(soul ? .035-(plateY*cos(roll)-plateZ*sin(roll)) : 0)
- const zGoal=topFoot ? -side*(onRail ? .0396 : .0678)
-  : soul ? -(plateY*sin(roll)+plateZ*cos(roll)) : 0
- const lifted=makio&&!soul
- foot.position.set(mix(foot.position.x,xGoal),mix(foot.position.y,lifted ? .49 : yGoal),mix(foot.position.z,lifted ? .31*side : zGoal))
- const toe=soul?0:acidLead?plateSide*T.MathUtils.degToRad(80):angled?-plateSide*PI/4:mizou?rearDirection*PI/2:PI/2*dir*mirror
- const pitch=!soul&&!onRail?-(acidLead ? T.MathUtils.degToRad(23) : angled ? T.MathUtils.degToRad(12) : banked ? .19 : .58)*Math.sign(toe*dir*cos(heading)*edge):0
- foot.rotation.set(mix(foot.rotation.x,lifted ? -.54*side : roll),mix(foot.rotation.y,lifted?-.32*side:toe),mix(foot.rotation.z,lifted ? -1.08 : pitch),'YXZ')
+ foot.position.set(mix(foot.position.x,p.x),mix(foot.position.y,p.y),mix(foot.position.z,p.z))
+ foot.rotation.set(mix(foot.rotation.x,p.roll),mix(foot.rotation.y,p.toe),mix(foot.rotation.z,p.pitch),'YXZ')
 }
 function legacyStance(i,allowPush=true){
  const side=i?-1:1,tuck=flight<0?0:sin(PI*flight/duration)
