@@ -6,3 +6,10 @@ https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022a
 Creative Commons Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
 Changes: eight of the bodies, moved to their own origin, paint turned neutral with a mask,
 textures packed into atlases, three levels of detail.
+
+palms.glb
+"Palm Trees" by ElectroNick
+https://sketchfab.com/3d-models/palm-trees-20f8a8d5054b4191afb7cf3270dbd586
+Creative Commons Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
+Changes: scaled to 10 m, frond and fibre textures packed into one atlas, wind weights added,
+three levels of detail.

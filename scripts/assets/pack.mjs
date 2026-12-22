@@ -29,7 +29,12 @@ export function createPack(){
    const prim=doc.createPrimitive().setMode(Primitive.Mode.TRIANGLES).setMaterial(named(material))
     .setAttribute('POSITION',acc('VEC3',p.pos)).setAttribute('NORMAL',acc('VEC3',p.nor)).setAttribute('TEXCOORD_0',acc('VEC2',p.uv))
     .setIndices(acc('SCALAR',p.pos.length/3>65535?p.index:new Uint16Array(p.index)))
-   if(p.sway)prim.setAttribute('TEXCOORD_1',acc('VEC2',p.sway))
+   // sway(x,y,z) -> 0..1, stored as a second UV set
+   if(part.sway){
+    const sway=new Float32Array(p.pos.length/3*2)
+    for(let i=0;i<sway.length;i+=2)sway[i]=part.sway(...p.pos.subarray(i*1.5,i*1.5+3))
+    prim.setAttribute('TEXCOORD_1',acc('VEC2',sway))
+   }
    scene.addChild(doc.createNode([model,lod,material].join('/')).setMesh(doc.createMesh(model+lod+material).addPrimitive(prim)))
   },
   async write(){
@@ -43,6 +48,17 @@ export function createPack(){
 }
 /** Raw RGB(A) pixels of an image, resized. */
 export const pixels=(bytes,size,channels=3)=>sharp(Buffer.from(bytes)).toColourspace('srgb')[channels===4?'ensureAlpha':'removeAlpha']().resize(size,size,{kernel:'lanczos3'}).raw().toBuffer()
+export const webp=(bytes,size,quality=86)=>sharp(Buffer.from(bytes)).resize(size,size).webp({quality,effort:5}).toBuffer()
+/** Give fully transparent RGBA pixels the average visible colour, so mip levels get no dark fringe.
+ * border: clear this many pixels along the edge of the square, against bleeding between atlas tiles. */
+export function fillClear(px,border=0){
+ const size=Math.sqrt(px.length/4)
+ for(let i=0;i<size*size;i++)if(Math.min(i%size,size-1-i%size,Math.floor(i/size),size-1-Math.floor(i/size))<border)px[i*4+3]=0
+ const sum=[0,0,0];let n=0
+ for(let i=0;i<px.length;i+=4)if(px[i+3]>200){n++;for(let k=0;k<3;k++)sum[k]+=px[i+k]}
+ for(let i=0;i<px.length;i+=4)if(px[i+3]<100)for(let k=0;k<3;k++)px[i+k]=sum[k]/n
+ return px
+}
 /** Several square tiles in one WebP. tiles: [{x,y,size,data}] in pixels. */
 export async function atlas(width,height,tiles,channels=3,quality=86){
  return sharp({create:{width,height,channels,background:{r:0,g:0,b:0,alpha:0}}}).composite(tiles.map(t=>({input:t.data,raw:{width:t.size,height:t.size,channels},left:t.x,top:t.y}))).webp({quality,effort:5,exact:true}).toBuffer()

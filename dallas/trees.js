@@ -7,7 +7,7 @@ const {sin,cos,PI,max,min,abs,sqrt,atan}=Math
  * Trees, palms, shrubs and the drought-tolerant planting, merged per material and
  * added to the scene. Uses the seeded park layout random stream in a fixed order.
  */
-export function createTrees({reseed,trunkScan,leafPhoto,leafMask,canvasTexture,plantNormals,windTime,sunDir,qualityLevel,canopyShade,rand,add,mergeGeometries,sun,roadPoint,palmScan,scene,bermudaScan,stoneScan,bushScan,cement}){
+export function createTrees({reseed,trunkScan,leafPhoto,leafMask,canvasTexture,plantNormals,windTime,sunDir,qualityLevel,canopyShade,rand,add,mergeGeometries,sun,roadPoint,palmPack,lod,scene,bermudaScan,stoneScan,bushScan,cement}){
  let foliageMesh
  const trunks=[],cores=[],blobs=[]
  // The layout seed is independent of the number of strokes used by other textures.
@@ -52,6 +52,12 @@ export function createTrees({reseed,trunkScan,leafPhoto,leafMask,canvasTexture,p
   mat.onBeforeCompile=shader=>{
    plantNormals(shader)
    shader.uniforms.windTime=windTime
+   // Thin leaflets lose coverage in the smaller mip levels. Restore it with distance.
+   if(palm)shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+    #include <map_fragment>
+    vec2 footprint=fwidth(vMapUv)*2048.;
+    diffuseColor.a*=1.+.3*max(0.,log2(max(footprint.x,footprint.y)));
+   `)
    // Forward scattering through sunlit leaf tips, strongest in backlight.
    shader.uniforms.toSun={value:sunDir}
    shader.fragmentShader='uniform vec3 toSun;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
@@ -61,11 +67,12 @@ export function createTrees({reseed,trunkScan,leafPhoto,leafMask,canvasTexture,p
     outgoingLight+=diffuseColor.rgb*vec3(1.48,.93,.34)*through*(.14+.92*rim);
     #include <opaque_fragment>
    `)
-   shader.vertexShader='uniform float windTime;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+   shader.vertexShader='uniform float windTime;\n'+(palm?'attribute vec2 uv1;\n':'')+shader.vertexShader.replace('#include <begin_vertex>',`
     #include <begin_vertex>
-    float phase=.48*position.x+.31*position.z;
+    ${palm?'vec2 anchor=batchingMatrix[3].xz;':'vec2 anchor=position.xz;'}
+    float phase=dot(anchor,vec2(.48,.31))${palm?'+position.x*.5':''};
     float gust=sin(windTime*1.35+phase)+.38*sin(windTime*3.1+phase*2.7);
-    float amount=${palm?'uv.y*uv.y*.14':'.036'};
+    float amount=${palm?'uv1.x*.13':'.036'};
     transformed+=amount*vec3(gust,.4*cos(windTime*1.75+phase),.6*gust);
    `)
   }
@@ -233,68 +240,18 @@ export function createTrees({reseed,trunkScan,leafPhoto,leafMask,canvasTexture,p
   sun.shadow.camera.layers.enable(2)
   proxy.receiveShadow=false
  }
- // street lamp and sign post at the top, utility pole like the reference photo (path coords)
- // Palms: own RNG and meshes, so the seeded park layout is untouched. A curved, slender
- // trunk and a crown of arched frond ribbons (a shallow inverted V).
+ // Palms from the model pack: own random stream, so the seeded park layout is untouched.
  {
   let seedP=31
   const r=()=>(seedP=seedP*16807%2147483647)/2147483647
-  const frondMap=canvasTexture(256,1024,(g,w,h)=>{
-   const n=130,half=t=>w*.47*Math.sin(PI*min(1,.14+.8*t))**.7
-   // solid tapered blade under the leaflets, so the frond survives mip-mapping at a distance
-   g.fillStyle='#2f4a1f';g.beginPath();g.moveTo(w/2,h)
-   for(let i=0;i<=40;i++)g.lineTo(w/2+half(i/40)*.22,h*(1-i/40))
-   for(let i=40;i>=0;i--)g.lineTo(w/2-half(i/40)*.22,h*(1-i/40))
-   g.fill()
-   g.lineCap='round'
-   for(let i=0;i<n;i++){
-    const t=i/n,y=h*(1-t)-6,len=half(t)*(.59+.41*r())
-    g.strokeStyle=`hsl(${80+r()*28},${36+r()*18}%,${19+r()*15}%)`
-    g.lineWidth=4+r()*2.9
-    for(const side of [-1,1]){g.beginPath();g.moveTo(w/2,y);g.quadraticCurveTo(w/2+side*len*.66,y-len*.52,w/2+side*len,y-len*(.52+.29*sin(i*.36+side))-4);g.stroke()}
-   }
-   g.strokeStyle='#75793c';g.lineWidth=5;g.beginPath();g.moveTo(w/2,h);g.lineTo(w/2,14);g.stroke()
-  })
-  frondMap.wrapS=frondMap.wrapT=T.ClampToEdgeWrapping
-  const P=[],N=[],U=[],C=[],stems=[],SEG=6
-  const frond=(cx,cy,cz,az,pitch,L,W,col)=>{
-   const dx=cos(az),dz=sin(az),sx=-dz,sz=dx,rows=[]
-   for(let k=0;k<=SEG;k++){
-    const t=k/SEG,out=L*t*cos(pitch)*(1-.12*t),rise=L*(t*sin(pitch)-.5*t*t)
-    // slope of the spine, for a normal that follows the arch
-    const sl=(L*(sin(pitch)-t))/(L*cos(pitch)*(1-.24*t)||1e-3)
-    const nl=Math.hypot(sl,1.6)
-    rows.push({x:cx+dx*out,y:cy+rise,z:cz+dz*out,t,n:[-dx*sl/nl,1.6/nl,-dz*sl/nl]})
-   }
-   const vert=(q,side)=>{
-    P.push(q.x+sx*W*side,q.y-abs(side)*W*.32,q.z+sz*W*side)
-    N.push(...q.n);U.push(side*.5+.5,q.t);C.push(...col)
-   }
-   for(let k=0;k<SEG;k++)for(const [s0,s1] of [[-1,0],[0,1]]){
-    const a=rows[k],b=rows[k+1]
-    for(const [q,s] of [[a,s0],[a,s1],[b,s1],[a,s0],[b,s1],[b,s0]])vert(q,s)
-   }
-  }
+  const {models,materials}=palmPack
   const palm=(x,z,h)=>{
    if(pathDist(x,z)<.9)return
-   const y=surf(x,z).y-.05,lean=r()*PI*2,bend=(.5+r()*1.5)*h/10,n=8
-   const at=t=>[x+cos(lean)*bend*t*t,y+h*t,z+sin(lean)*bend*t*t]
-   for(let k=0;k<n;k++){
-    const p=at(k/n),q=at((k+1)/n),rad=t=>.12+.07*(1-t)+(t<.01?.07:0)
-    bd.set(q[0]-p[0],q[1]-p[1],q[2]-p[2])
-    const g=new T.CylinderGeometry(rad((k+1)/n),rad(k/n),bd.length()+.03,9)
-    const uv=g.attributes.uv
-    for(let i=0;i<uv.count;i++)uv.setY(i,(k+uv.getY(i))*h/(n*1.86))
-    g.applyQuaternion(bq.setFromUnitVectors(up,bd.normalize()))
-    stems.push(g.translate((p[0]+q[0])/2,(p[1]+q[1])/2,(p[2]+q[2])/2))
-   }
-   const [tx,ty,tz]=at(1),count=27,turn=r()*PI*2
-   stems.push(new T.IcosahedronGeometry(.3,1).scale(1,1.5,1).translate(tx,ty,tz))
-   for(let i=0;i<count;i++){
-    const age=i/(count-1),k=(.72+.5*(1-age))*(.85+.3*r())
-    const col=age>.86?[.95*k,.72*k,.34*k]:[.82*k,.95*k,.6*k]
-    frond(tx,ty+.25,tz,turn+i*2.4+r()*.4,1.2-1.75*age+(r()-.5)*.25,(2.9+r()*.8)*h/10,.52*h/10,col)
-   }
+   const k=h*(.92+.16*r())/10,kind=r()<.62?'palm0':'palm1'
+   // The second model has the wider, heavier crown: keep it lower.
+   const size=kind==='palm1'?k*.8:k
+   const matrix=new T.Matrix4().compose(new T.Vector3(x,surf(x,z).y-.06,z),bq.setFromAxisAngle(up,r()*2*PI),new T.Vector3(size,size,size))
+   lod.place(models[kind],matrix,{limits:[16,42,400],color:new T.Color(.86+.3*r(),.95+.14*r(),.84+.2*r())})
   }
   // the street at the top (both kerbs, the head of the stairs stays open)
   for(let a=-41;a<=41;a+=9){
@@ -304,15 +261,11 @@ export function createTrees({reseed,trunkScan,leafPhoto,leafMask,canvasTexture,p
   // the foot of the stairs and the edge of the car park
   for(const [s,n] of [[SB+4,7.5],[SB+2,-11],[SB+14,10],[SB+15,-11]])palm(...toWorld(s,n),9+r()*3)
   for(let x=SB+40;x<SB+79;x+=7.6)palm(x+r(),-3.6,10+r()*3)
-  add(mergeGeometries(stems),new T.MeshStandardMaterial({...palmScan,normalScale:new T.Vector2(.75,.75),roughness:.93}))
-  const g=new T.BufferGeometry()
-  g.setAttribute('position',new T.Float32BufferAttribute(P,3))
-  g.setAttribute('normal',new T.Float32BufferAttribute(N,3))
-  g.setAttribute('uv',new T.Float32BufferAttribute(U,2))
-  g.setAttribute('color',new T.Float32BufferAttribute(C,3))
-  const fronds=new T.MeshLambertMaterial({map:frondMap,alphaTest:.4,vertexColors:true})
-  breeze(fronds,true)
-  add(g,fronds).receiveShadow=false
+  // The photographed fronds were lit by an overcast sky; lift them to the level's evening light.
+  const leaf=new T.MeshLambertMaterial({map:materials['palm-leaf'].map,color:new T.Color(1.75,1.7,1.25),alphaTest:.4})
+  breeze(leaf,true)
+  materials['palm-bark'].color.setRGB(1.5,1.4,1.3)
+  materials['palm-leaf']=leaf
  }
  // Drought-tolerant planting in clusters outside the two grind lines.
  // A folded blade has a brighter rim, a dusty centre and a dark base.
