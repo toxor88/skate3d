@@ -10,6 +10,6 @@
     "strict": true,
     "skipLibCheck": true
   },
-  "include": ["*.js", "scripts/*.mjs"],
+  "include": ["*.js","dallas/*.js", "scripts/*.mjs"],
   "exclude": ["node_modules", "_site", "screenshots", "local_refs", "renders"]
 }
