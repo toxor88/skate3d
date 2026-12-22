@@ -186,5 +186,10 @@ export function createEnv(params){
   const [map,normalMap,arm]=await Promise.all([load('Diffuse'),load('nor_gl'),packed?load('arm'):null])
   return arm?{map,normalMap,roughnessMap:arm,aoMap:arm,aoMapIntensity:.7}:{map,normalMap}
  }
- return {qualityLevel,renderer,scene,camA,message,post,hdrOK,effects,available,setEffects,lighting,ssrEnabled,toggle,pcssBox,setLighting,hdr,bloom,bright,gradeQuad,screenCam,tex,aniso,repeat,scan,camB,bufferSize,internalSize}
+ function canvasTexture(w,h,paint){
+  const c=document.createElement('canvas');c.width=w;c.height=h
+  paint(c.getContext('2d'),w,h)
+  return repeat(new T.CanvasTexture(c),true)
+ }
+ return {qualityLevel,renderer,scene,camA,message,post,hdrOK,effects,available,setEffects,lighting,ssrEnabled,toggle,pcssBox,setLighting,hdr,bloom,bright,gradeQuad,screenCam,tex,aniso,repeat,scan,camB,bufferSize,internalSize,canvasTexture}
 }
