@@ -6,6 +6,7 @@ import {railFinish,makeCameraPass,getAbrasion,quality,wearField,motes,landingDus
 import * as TS from './topsoul.js'
 import * as GR from './grinds.js'
 import * as DS from './skate-stride.js'
+import {camNames,createFeel,createAimCamera} from './dallas/camera.js'
 import {createScoring,runPoints,goals} from './dallas/scoring.js'
 import {ARC0,ARC1,B0,H,LA,LAND,LAWN,LB,NA,NB,NP,PDS,PS0,PS1,PX,PZ,RAIL,RE,RISE,RS,RUN,SB,SLOPE,STAIR_HALF,TURN,WALL,WALL_IN,WALL_OUT,YL,centre,entryJoints,farS,farY,hillY,hp,kappa,kinks,line,onPath,parkAngle,parkPoint,parkScale,pathDist,phi,railPoint,railSlope,railStretch,railTop,rails,slopeY,smooth,stairY,streetAngle,streetOffset,streetX,streetZ,surf,toPath,toWorld,walkEdges,walkJoints,walkOutline} from './dallas/path.js'
 
@@ -191,7 +192,7 @@ function renderPost(){
  internalSize.set(max(1,Math.floor(bufferSize.x*scale)),max(1,Math.floor(bufferSize.y*scale)))
  if(!qualityLevel.samples||postMode==='ao')return post(null,internalSize)
  if(hdr.width!==internalSize.x||hdr.height!==internalSize.y){hdr.setSize(internalSize.x,internalSize.y);bloom.setSize(internalSize.x,internalSize.y)}
- effects.cut=effects.cut||camInit
+ effects.cut=effects.cut||rig.init
  effects.rider.set(S.x,S.y+.14,S.z)
  post(hdr,internalSize,effects)
  effects.cut=false
@@ -2463,7 +2464,8 @@ function selectStride(mode){
 if(strideSelect){strideSelect.value=stride.mode;strideSelect.onchange=()=>{selectStride(strideSelect.value);strideSelect.blur()}}
 const keys=new Set()
 let version=params.get('ver')==='orig'?'orig':'video'
-let compare=params.has('cmp'),camMode=Number(params.get('cam')||0),slow=false,demo=null,paused=false
+const rig={mode:Number(params.get('cam')||0),init:true},{feel,addTrauma,updateFeel}=createFeel()
+let compare=params.has('cmp'),slow=false,demo=null,paused=false
 // Free flight owns its own input, transform and velocity, never the rider state.
 const flyKeys=new Set(['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','Space','ControlLeft','ControlRight',
  'ShiftLeft','ShiftRight','AltLeft','AltRight','KeyZ','Numpad8','Numpad2','Numpad4','Numpad6',
@@ -2531,7 +2533,7 @@ function reset(){
  S.follow=S.heading
  if(s.test){S.speed=3.2;launch(0)}
  demo=null
- camInit=true
+ rig.init=true
 }
 // A fakie grind is an alley-oop. Airborne, the facing the rider will land with is takeoffFakie.
 function trickName(){return GR.trickName(S.G,S.mode==='air'?S.takeoffFakie:S.fakie)}
@@ -2729,7 +2731,7 @@ function releaseFlyMouse(){
 }
 function toggleFly(){
  keys.clear()
- if(fly.active){fly.active=false;fly.clear();releaseFlyMouse();camInit=true}
+ if(fly.active){fly.active=false;fly.clear();releaseFlyMouse();rig.init=true}
  else{fly.enter(camA);captureFlyMouse()}
 }
 onkeydown=e=>{
@@ -2750,9 +2752,9 @@ onkeydown=e=>{
  if(/^Digit[1-5]$/.test(e.code)){lane=Number(e.code.slice(-1))-1;reset();return}
  if(e.code==='KeyR'){reset();return}
  if(e.code==='KeyJ'){selectStride(stride.mode==='video'?'orig':'video');return}
- if(e.code==='KeyT'){version=version==='video'?'orig':'video';camInit=true;return}
- if(e.code==='KeyC'){compare=!compare;camInit=true;return}
- if(e.code==='KeyK'){if(!fly.active){camMode=(camMode+1)%6;camInit=true}return}
+ if(e.code==='KeyT'){version=version==='video'?'orig':'video';rig.init=true;return}
+ if(e.code==='KeyC'){compare=!compare;rig.init=true;return}
+ if(e.code==='KeyK'){if(!fly.active){rig.mode=(rig.mode+1)%6;rig.init=true}return}
  if(e.code==='KeyL'){slow=!slow;return}
  if(e.code==='KeyP'){document.body.classList.toggle('clean');return}
  if(e.code==='KeyH'){document.body.classList.remove('clean');help.toggleAttribute('hidden');return}
@@ -3072,97 +3074,8 @@ function placeRider(rider,feet,contacts,ver){
 }
 
 // ---------------------------------------------------------------- camera
-let camInit=true
-// Camera feedback, driven by the real frame delta so it stays live in slow motion.
-const feel={trauma:0,fov:0,time:0}
-const addTrauma=a=>{feel.trauma=min(1,feel.trauma+a)}
-function noise(t,seed){const x=sin(t*12.9898+seed*78.233)*43758.5453;return (x-Math.floor(x))*2-1}
-function updateFeel(dt){
- feel.time+=dt
- feel.trauma=max(0,feel.trauma-1.4*dt)
- feel.fov*=Math.exp(-dt/.2)
-}
-const camState={A:{pos:new T.Vector3(),look:new T.Vector3()},B:{pos:new T.Vector3(),look:new T.Vector3()}}
-const camNames=['Követő','Lentről (videó 1. snitt)','Korlát mellől (videó 3. snitt)','Fentről (videó 4. snitt)','Áttekintés','Közeli · korcsolyák']
-camNames[6]='Felülnézet'
-camNames[7]='Korcsolya'
-function aimCamera(cam,ver,dt){
- updateRailContact(ver==='orig'?feetA:feetB)
- const st=camState[ver==='orig'?'A':'B']
- const p=new T.Vector3(S.x,S.y,S.z)
- const onRail=S.mode==='grind'
- const squat=S.charge+(S.pivot?.2:.8)*sin(PI*min(1,(.95-S.impact)/.31))
- // The clip's rider sits in a deep squat on the rail; the original stands taller.
- const crouch=onRail?(ver==='orig'?.04:TS.video.squat*(smooth(S.grindT,0,.2)+.3*sin(PI*min(1,S.grindT/.45)))):0
- const tuck=S.mode==='air'?(S.pivot?.2:1)*sin(PI*min(1,S.flight/max(.2,S.duration))):0
- let pos,look
- if(camMode===0){
-  const dist=(1.62+.035*S.speed+.3*tuck)*max(1,.82/cam.aspect)
-  const f=S.follow
-  pos=new T.Vector3(S.x-dist*cos(f),S.y+.61+.018*S.speed-.11*squat-crouch,S.z-dist*sin(f))
-  // on (or heading for) a rail: slide over the stairs so the fence never sits in front of the lens
-  const rail=S.mode==='grind'?S.rail:S.mode==='air'?S.target?.rail:null
-  if(rail){
-   const [ps]=toPath(S.x,S.z),g=phi(ps),inward=-Math.sign(rail.n)*.6
-   pos.x+=-sin(g)*inward;pos.z+=cos(g)*inward
-  }
-  const fw=new T.Vector3(cos(S.heading),S.pitch,sin(S.heading)).normalize()
-  look=p.clone().addScaledVector(fw,.7).add(new T.Vector3(0,.42-.06*squat-crouch,0))
- }else if(camMode===1){
-  pos=new T.Vector3(SB+4.6,1.45,3.2)
-  look=p.clone().add(new T.Vector3(0,.5-crouch,0))
- }else if(camMode===2||camMode===5){
-  // beside the rail, on the outside: along = path direction, out = away from the stairs
-  const [ps,pn]=toPath(S.x,S.z),f=phi(ps),side=pn>=0?1:-1
-  const ax=cos(f),az=sin(f),ox=-sin(f)*side,oz=cos(f)*side
-  if(camMode===2){
-   pos=new T.Vector3(S.x-1.3*ax+2.3*ox,S.y+.45-crouch*.5,S.z-1.3*az+2.3*oz)
-   look=p.clone().add(new T.Vector3(.35*ax,.38-crouch,.35*az))
-  }else{
-   const g=cos(S.heading-f)>=0?1:-1
-   pos=new T.Vector3(S.x+.3*g*ax+1.05*ox,S.y+.22,S.z+.3*g*az+1.05*oz)
-   look=new T.Vector3(S.x,S.y+.05,S.z)
-  }
- }else if(camMode===7){
-  // Optional skate detail view for judging the materials in the level lighting.
-  const foot=(ver==='orig'?feetA:feetB)[0]
-  look=foot.getWorldPosition(new T.Vector3())
-  look.y+=.15
-  const distance=.635*max(1,1.14/cam.aspect)
-  pos=look.clone().add(new T.Vector3(.095*cos(S.heading)-distance*sin(S.heading),.045,.095*sin(S.heading)+distance*cos(S.heading)))
- }else if(camMode===4){
-  const [ox,oz]=toWorld(SB*.5,20),[lx,lz]=toWorld(SB*.45,0)
-  pos=new T.Vector3(ox,15,oz)
-  look=new T.Vector3(lx,2.6,lz)
- }else{
-  const [,pn]=toPath(S.x,S.z),[cx,cz]=toWorld(3.2,pn>=0?3.1:-3.1)
-  pos=new T.Vector3(cx,H+1.6,cz)
-  look=p.clone().add(new T.Vector3(0,.4-crouch,0))
- }
- if(camMode===6){
-  // verification only (?cam=6): top-down, north up like the satellite image.
-  // World axes are the real ones rotated by 21.5° (bottom flight runs along +X here).
-  const close=params.has('park'),r=-parkAngle
-  const [cx,cz]=close?parkPoint(629.5,374.5).toArray():toWorld(SB*.5,0)
-  const height=close?max(749,1259/cam.aspect)/(2*parkScale*Math.tan(T.MathUtils.degToRad(cam.fov/2))):90
-  cam.up.set(sin(r)*1,0,-cos(r))
-  cam.position.set(cx,height,cz);cam.lookAt(cx,0,cz);cam.up.set(0,1,0)
-  return
- }
- const k=camInit?1:1-Math.exp(-(camMode===0?9:14)*dt)
- st.pos.lerp(pos,k);st.look.lerp(look,k)
- cam.position.copy(st.pos)
- cam.lookAt(st.look)
- if(camMode===0){
-  cam.rotateZ(-.04*S.turn*S.speed/9)
-  // trauma² shake (game-feel reference), deterministic noise from accumulated time
-  const shake=.36*feel.trauma*feel.trauma,f=feel.time*32
-  cam.position.x+=.06*shake*noise(f,1);cam.position.y+=.06*shake*noise(f,2)
-  cam.rotateZ(.035*shake*noise(f,3))
- }
- const fov=camMode===7?32:52+(camMode===0?feel.fov+3.4*smooth(S.speed,1,10):0)
- if(cam.fov!==fov){cam.fov=fov;cam.updateProjectionMatrix()}
-}
+// Gameplay cameras and the feel (shake/FOV) state live in dallas/camera.js.
+const aimCamera=createAimCamera({S,rig,feel,params,feetOf:ver=>ver==='orig'?feetA:feetB,updateRailContact})
 
 // Pointer lock gives unlimited mouse look. If a browser disallows it, holding
 // the right mouse button over the canvas provides the same local rotation.
@@ -3274,7 +3187,7 @@ if(params.has('pushTest')){
  reset();keys.add(driveKey())
  for(let t=0;t<until-1e-8;t+=dtFixed)advance(min(dtFixed,until-t))
  keys.delete(driveKey())
- windTime.value=until;camInit=true;paused=true
+ windTime.value=until;rig.init=true;paused=true
  if(params.has('dbg')){
   const d=document.createElement('pre')
   d.style.cssText='position:fixed;left:8px;top:8px;background:#000b;color:white;padding:8px;z-index:9;font:12px monospace'
@@ -3286,7 +3199,7 @@ if(params.has('pushTest')){
  const until=Number(params.get('t'))
  windTime.value=until
  for(let t=0;t<until;t+=dtFixed)advance(dtFixed)
- camInit=true
+ rig.init=true
  paused=true
  if(params.has('dbg')){const d=document.createElement('pre');d.style.cssText='position:fixed;left:8px;top:8px;font:12px monospace;background:#000c;padding:6px;margin:0;z-index:9';d.textContent=JSON.stringify({t:until,mode:S.mode,x:+S.x.toFixed(2),y:+S.y.toFixed(2),z:+S.z.toFixed(2),lockS:S.lockS&&+S.lockS.toFixed(2),rs:+S.rs.toFixed(2),v:S.v&&+S.v.toFixed(2),kmh:Math.round(S.speed*3.6),result:S.result,hud:hudText(),angle:+(S.angle*180/PI).toFixed(0),fakie:S.fakie});document.body.append(d)}
  if(params.has('fit')){const d=document.createElement('pre');d.style.cssText='position:fixed;left:8px;bottom:8px;font:11px monospace;background:#000a;padding:6px;margin:0';d.textContent=JSON.stringify(fit);document.body.append(d)}
@@ -3361,7 +3274,7 @@ if(available&&profile){
  if(params.get('profile')==='lighting')tests.splice(0,tests.length,...rows)
  else tests.splice(1,0,...rows)
 }
-if(profile){if(!params.has('cam'))camMode=1;document.body.classList.add('clean')}
+if(profile){if(!params.has('cam'))rig.mode=1;document.body.classList.add('clean')}
 function profileStep(now){
  const P=profile
  if(P.i>=tests.length)return
@@ -3444,7 +3357,7 @@ renderer.setAnimationLoop(()=>{
  }
  const gpuMs=gpuTimer?gpuTimer.end():0
  if(params.has('still')&&params.has('t'))renderer.setAnimationLoop(null)
- camInit=false
+ rig.init=false
  updateStance()
  const turnHint=S.pendingTurn<0?' · ← 180°':S.pendingTurn>0?' · → 180°':''
  hud.textContent=hudText()+turnHint
@@ -3467,6 +3380,6 @@ renderer.setAnimationLoop(()=>{
   statText+=gpuMs?' · GPU '+gpuMs.toFixed(2)+' ms / 16.67 ms':gpuTimer?' · GPU …':' · GPU n/a'
   renderer.info.reset()
  }
- const cameraText=fly.active?'Szabad kamera · '+fly.speed.toFixed(1)+' m/s'+(document.pointerLockElement===flyCanvas?'':' · Kattintás / jobb egérgomb: körbenézés'):'Kamera: '+camNames[camMode]+' · F8 szabad kamera'
+ const cameraText=fly.active?'Szabad kamera · '+fly.speed.toFixed(1)+' m/s'+(document.pointerLockElement===flyCanvas?'':' · Kattintás / jobb egérgomb: körbenézés'):'Kamera: '+camNames[rig.mode]+' · F8 szabad kamera'
  document.querySelector('#cam').textContent=cameraText+statText+(slow?' · lassítás 0.3×':'')+(paused?' · szünet':fly.active?' · szimuláció fut':'')+(demo?' · demó':'')
 })
