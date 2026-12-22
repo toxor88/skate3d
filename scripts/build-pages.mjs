@@ -21,6 +21,7 @@ for(const f of [
   'Aeon60_LICENSE_ATTRIBUTION.txt','SM_Aeon60_Body_L.fbx','SM_Aeon60_Body_R.fbx','SM_Aeon60_Wheel.fbx',
 ]) copy(f)
 
+copy('dallas')
 copy('assets')
 copy('node_modules/three/build')
 copy('node_modules/three/examples/jsm')
