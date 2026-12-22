@@ -164,7 +164,7 @@ function reset(){
   charge:0,push:0,phase:0,brake:0,turn:0,spin:0,impact:0,flight:-1,duration:0,origin:0,
   rail:null,target:null,grindT:0,exitT:-1,exitFrom:null,pitch:0,result:'',bail:0,offset:0,lastRail:null,
   G:GR.newGrind(),fakie:!!s.fakie,fakieFromRest:!!s.fakie,takeoffFakie:false,takeoffN:s.n,takeoffS:s.s,rs:0,gdir:1,offset:{x:0,z:0},rotation:0,angle:0,startSpin:0,pendingTurn:0,approach:1,
-  driveExitFrom:null,falling:false,run:null,switchT:null,switchFrom:null,queued:null,exitTopsoul:false,spinName:'',spinOmega:0,landT:9})
+  driveExitFrom:null,falling:false,run:null,switchT:null,switchFrom:null,queued:null,exitClip:false,spinName:'',spinOmega:0,landT:9})
  S.follow=S.heading
  if(s.test){S.speed=3.2;launch(0)}
  demo=null
@@ -221,7 +221,7 @@ function launch(v,source='jump'){
   S.exitFrom=footPoses('orig')
   S.exitFromB=footPoses('video')
   S.exitT=0
-  S.exitTopsoul=GR.isTopsoul(S.G)
+  S.exitClip=GR.usesClipPose(S.G)
   S.lastRail=S.rail
  }else S.lastRail=null
  S.queued=null;S.switchT=null

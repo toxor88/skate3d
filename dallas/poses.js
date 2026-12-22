@@ -74,10 +74,13 @@ export function createPoses({S,stride,rollingSpecs}){
   // The rider is already turned around in fakie: the stance is the forward one (dir 1).
   const dir=1
   const ctx={backwards,approach:S.approach,heading:S.heading}
-  const video=ver==='video'&&GR.isTopsoul(S.G)
+  const video=ver==='video'&&GR.usesClipPose(S.G)
+  // A Soul uses the Topsoul stance and animation, but its soul foot is not topside: take that foot's
+  // lean and contact point from the regular Soul pose.
+  const soulFoot=video&&GR.isSoul(S.G)?GR.grindPose(S.G,S.G.plateSide,ctx):null
   const plate=S.G.plateSide
   if(S.mode==='grind'){
-   let p=video?TS.videoGrind(side,plate,dir,S.grindT):GR.grindPose(S.G,side,ctx)
+   let p=video?TS.videoGrind(side,plate,dir,S.grindT,soulFoot):GR.grindPose(S.G,side,ctx)
    if(S.switchT!==null&&S.switchFrom){
     // game.js blendSwitch: ease between the two grinds, lift the moving skate on an arc.
     const from=S.switchFrom[ver==='orig'?'A':'B'][i],t=S.switchT/.30
@@ -96,14 +99,14 @@ export function createPoses({S,stride,rollingSpecs}){
     const form=S.rotation
      ?T.MathUtils.clamp((TS.spinProgress((S.flight-S.startSpin)/max(.05,S.target.t-S.startSpin))-.55)/.45,0,1)
      :T.MathUtils.clamp((u-.4)/.6,0,1)
-    return TS.videoAir(side,plate,dir,u,st,form)
+    return TS.videoAir(side,plate,dir,u,st,form,soulFoot)
    }
    // game.js: blend = smoothstep(flight, contactTime*.4, contactTime)
    return mixPose(st,GR.grindPose(S.G,side,ctx),smooth(S.flight,S.target.t*.4,S.target.t))
   }
   if(S.exitT>=0&&S.exitFrom){
    const from=(ver==='orig'?S.exitFrom:S.exitFromB)[i]
-   if(ver==='video'&&S.exitTopsoul){
+   if(ver==='video'&&S.exitClip){
     // A drop from the lower rail can end before the clip's tuck does.
     // Unfold over the final 35 cm so the wheels reach the path on contact.
     if(S.exitT<.7&&S.mode==='air'){

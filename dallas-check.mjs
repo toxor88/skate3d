@@ -127,6 +127,51 @@ if(process.env.TRACE_OUT)writeFileSync(process.env.TRACE_OUT,JSON.stringify([tra
  console.log('Free camera: mouse orientation, Numpad, pause, independent input and return to gameplay OK')
 }
 
+// A Soul uses the Topsoul clip stance and animation, with the soul foot on its plate (not topside).
+{
+ const deg=T.MathUtils.degToRad
+ const S={phase:0,mode:'grind',pivot:false,flight:0,duration:1,charge:0,impact:1,fakie:false,takeoffFakie:false,push:0,brake:0,
+  turn:0,speed:5,rotation:0,approach:1,heading:0,x:0,y:0,z:0,switchT:null,switchFrom:null,grindT:.5,exitT:-1,exitFrom:null,
+  target:null,G:GR.newGrind()}
+ const {poseFor}=POSES.createPoses({S,stride:{blend:0},rollingSpecs:[]})
+ const grindOf=(topside,extra={})=>{const G=GR.newGrind();Object.assign(G,{plateSide:1,topside},extra);return G}
+ const pose=(G,ver,i,mode='grind')=>{S.G=G;S.mode=mode;return poseFor(ver,i)}
+ const near=(a,b,msg)=>assert(Math.abs(a-b)<1e-9,msg+' '+a+' vs '+b)
+ const top=grindOf(true),soul=grindOf(false)
+ assert(GR.usesClipPose(top)&&GR.usesClipPose(soul)&&!GR.usesClipPose(grindOf(false,{mizou:true}))&&!GR.usesClipPose(grindOf(true,{mizou:true})))
+ assert(GR.isSoul(soul)&&!GR.isSoul(top)&&GR.isTopsoul(top)&&!GR.isTopsoul(soul))
+ for(const t of [0,.1,.5,1.2]){
+  S.grindT=t
+  for(const side of [0,1]){
+   const a=pose(top,'video',side),b=pose(soul,'video',side),isSoulFoot=(side?-1:1)===top.plateSide
+   // Topsoul is untouched: same as the clip function called directly.
+   const direct=TS.videoGrind(side?-1:1,top.plateSide,1,t)
+   assert.deepEqual(a,direct)
+   // Same stance and motion for both feet...
+   near(a.x,b.x,'x');near(a.toe,b.toe,'toe');near(a.pitch,b.pitch,'pitch')
+   if(isSoulFoot){
+    // ...but the Soul's plate foot is not topside: the regular Soul lean (25°) instead of the 75° topside lean.
+    const regular=GR.grindPose(soul,soul.plateSide,{backwards:false,approach:1,heading:0})
+    assert(Math.abs(a.roll)>deg(70)&&Math.abs(b.roll)<deg(35),'lean '+a.roll+' '+b.roll)
+    near(b.z,regular.z,'z follows the Soul plate foot')
+   }else{
+    near(a.roll,b.roll,'front foot roll');near(a.y,b.y,'front foot y');near(a.z,b.z,'front foot z')
+   }
+  }
+ }
+ // Landing: the last frame of the air phase matches the first frame on the rail, Soul included.
+ for(const G of [top,soul])for(const side of [0,1]){
+  S.grindT=0;const onRail=pose(G,'video',side)
+  Object.assign(S,{target:{t:1,rail:{}},flight:1,duration:1,rotation:0,startSpin:0})
+  const landing=pose(G,'video',side,'air')
+  S.target=null
+  for(const k of ['x','y','z','roll','toe'])near(landing[k],onRail[k],'landing '+k)
+ }
+ // The original (game.js) version still uses the plain Soul/Topsoul poses.
+ assert.deepEqual(pose(soul,'orig',0),GR.grindPose(soul,1,{backwards:false,approach:1,heading:0}))
+ console.log('Soul: Topsoul stance and animation, soul foot not topside OK')
+}
+
 // Feed synthetic timestamps to the resolution controller. This tests policy,
 // not GPU performance. Rendering and GPU resource counts are verified separately.
 const {quality}=await import('./materials.js')

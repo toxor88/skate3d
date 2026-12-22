@@ -50,13 +50,15 @@ const fitted={soul:.0503,front:.0304}
 export function videoFit(){return {...fitted}}
 
 // Rail-relative static video pose.
-export function videoPose(side,plateSide,dir=1,settle=1){
+// soulFoot ({roll,y,z}) replaces the soul foot's lean and contact point, so a Soul (not topside)
+// can use the same stance and animation with the soul-plate foot on its plate instead of on top.
+export function videoPose(side,plateSide,dir=1,settle=1,soulFoot=null){
  const soul=side===plateSide
  const half=T.MathUtils.lerp(video.settleFrom,video.front,settle)
  const x=(soul?-half:half)*dir
- const roll=soul?side*video.soulRoll:plateSide*video.frontRoll
- const y=soul?fitted.soul:fitted.front
- const z=soul?-side*.0396:0
+ const roll=soul?(soulFoot?soulFoot.roll:side*video.soulRoll):plateSide*video.frontRoll
+ const y=soul?(soulFoot?soulFoot.y:fitted.soul):fitted.front
+ const z=soul?(soulFoot?soulFoot.z:-side*.0396):0
  const toe=soul?0:-plateSide*video.frontToe
  return {x,y,z,roll,toe,pitch:0}
 }
@@ -75,10 +77,10 @@ export function spinSettle(omega,t,tau=.12){
 }
 
 // Time-dependent video pose on the rail. t = seconds since touchdown.
-export function videoGrind(side,plateSide,dir,t){
+export function videoGrind(side,plateSide,dir,t,soulFoot=null){
  const soul=side===plateSide
  const settle=smooth(t,.05,.7)
- const p=videoPose(side,plateSide,dir,settle)
+ const p=videoPose(side,plateSide,dir,settle,soulFoot)
  // Impact: the front skate yaws, the topsoul skate comes down a moment later and rolls in.
  const ring=exp(-t/.22)*sin(t*2*PI*2.3)
  if(soul){
@@ -99,10 +101,10 @@ export function videoGrind(side,plateSide,dir,t){
 // Air phase toward the rail. u = flight / contact time (0…1), form = how far the trick shape
 // has opened (0…1; tied to the spin when there is one). Knees come up, the front skate
 // reaches for the rail first, the rear skate rolls over into topside and follows.
-export function videoAir(side,plateSide,dir,u,stance,form=u){
+export function videoAir(side,plateSide,dir,u,stance,form=u,soulFoot=null){
  const soul=side===plateSide
  const tuck=smooth(u,0,.25)*(1-smooth(form,.3,1))
- const target=videoPose(side,plateSide,dir,0)
+ const target=videoPose(side,plateSide,dir,0,soulFoot)
  const p={...stance}
  // tucked: skates high, slightly ahead, close together
  p.y=stance.y+.17*tuck

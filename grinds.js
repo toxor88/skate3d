@@ -194,6 +194,14 @@ function baseTrickName(G){
 export function isTopsoul(G){
  return !!G.plateSide&&G.topside&&!G.mizou&&!G.makio&&!G.reverseFoot&&!G.groove
 }
+/** @param {Grind} G */
+export function isSoul(G){
+ return !!G.plateSide&&!G.topside&&!G.mizou&&!G.makio&&!G.reverseFoot&&!G.groove
+}
+/** Grinds that use the clip-based (video) animation and stance: Topsoul, and Soul without the topside foot. @param {Grind} G */
+export function usesClipPose(G){
+ return isTopsoul(G)||isSoul(G)
+}
 /** @param {Grind} G @param {Pick<PoseCtx,'approach'|'heading'>} ctx */
 export function grooveDirection(G,ctx){
  const groove=/** @type {NonNullable<Grind['groove']>} */(G.groove)
