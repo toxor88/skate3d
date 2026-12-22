@@ -225,6 +225,7 @@ console.log('5 quality profiles and adaptive resolution OK')
  const chunk=T.ShaderChunk.shadowmap_pars_fragment
  const shaders={shadowmap_pars_fragment:chunk}
  const env=readFileSync('dallas/env.js','utf8')
+ const light=readFileSync('dallas/lighting.js','utf8')
  Function('T',env.slice(env.indexOf('const chunk=T.ShaderChunk.shadowmap'),env.indexOf('const lighting=')))({ShaderChunk:shaders})
  const code=shaders.shadowmap_pars_fragment
  assert(code.includes('vec2 dallasShadowTap'))
@@ -233,7 +234,7 @@ console.log('5 quality profiles and adaptive resolution OK')
  const sun=new T.DirectionalLight(),camA=new T.PerspectiveCamera(),camB=camA.clone()
  const chunks={lights_fragment_begin:T.ShaderChunk.lights_fragment_begin}
  const {detail,followShadow,isolateSkates}=Function('T','qualityLevel','sunDir','sun','camA','camB','scene',
-  src.slice(src.indexOf('const skateMapSize='),src.indexOf('// ---------------------------------------------------------------- materials'))+';return {detail,followShadow,isolateSkates}')(
+  light.slice(light.indexOf('const skateMapSize='),light.indexOf('// end skate shadow rig'))+';return {detail,followShadow,isolateSkates}')(
   {...T,ShaderChunk:chunks},{samples:2,detail:0},sunDir,sun,camA,camB,new T.Scene())
  assert.equal(detail.shadow.mapSize.x,1024)
  assert(chunks.lights_fragment_begin.includes('directionalShadowMap[ 1 ]'))
