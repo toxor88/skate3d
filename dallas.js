@@ -15,6 +15,7 @@ import {createTrees} from './dallas/trees.js'
 import {createFurniture} from './dallas/furniture.js'
 import {createCars} from './dallas/cars.js'
 import {createLod} from './dallas/lod.js'
+import {warmUp} from './dallas/warm-up.js'
 import {createFarField} from './dallas/far-field.js'
 import {createNeighbourhood} from './dallas/neighbourhood.js'
 import {createFlyCamera} from './dallas/free-camera.js'
@@ -128,7 +129,6 @@ const bodies=skater?new Map([
  [riderA,skater.createSkater(riderA,bodyParts)],
  [riderB,skater.createSkater(riderB,bodyParts)]
 ]):null
-message.remove()
 
 // ---------------------------------------------------------------- state
 // Presentation-only wheel inertia and take-off compression. Both run at the
@@ -849,6 +849,23 @@ function profileStep(now){
 }
 // ?view=x,y,z,tx,ty,tz: fixed camera for screenshots of any part of the scene.
 const fixedView=params.get('view')?.split(',').map(Number)
+// Compile and upload everything before the loading message goes away (dallas/warm-up.js).
+await warmUp({renderer,scene,camera:camA,target:!compare&&post&&hdrOK&&postMode!=='none'?hdr:null,draw(){
+ camA.aspect=canvasSize.x/canvasSize.y;camA.updateProjectionMatrix()
+ viewCamera(camA,version,0)
+ lod.update(camA.position)
+ const shown=[riderA.visible,riderB.visible]
+ riderA.visible=riderB.visible=true
+ renderer.setViewport(0,0,canvasSize.x,canvasSize.y)
+ renderer.autoClear=true
+ if(compare)renderer.render(scene,camA)
+ else renderPost()
+ renderer.autoClear=false
+ ;[riderA.visible,riderB.visible]=shown
+}}).catch(error=>console.warn('Warm-up skipped',error))
+rig.init=effects.cut=true
+renderer.info.reset()
+message.remove()
 let last=performance.now()
 renderer.setAnimationLoop(()=>{
  const now=performance.now()

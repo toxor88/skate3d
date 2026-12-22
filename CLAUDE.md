@@ -38,6 +38,8 @@ HUD and the main loop. Everything else lives in `dallas/`, one concern per file:
 - Models: `models.js` (loads the GLB packs in `assets/models/`), `lod.js` (distance-based detail; one
   `BatchedMesh` per material). A module calls `lod.place(model,matrix,{limits,color})`; `dallas.js` builds
   the batches once and updates the levels every frame
+- Start: `warm-up.js` compiles all shaders and draws one unculled frame behind the loading message.
+  Anything added to the scene later than that call compiles during play
 - Gameplay: `scoring.js`, `camera.js`, `free-camera.js`, `poses.js`; trick logic is shared with `game.js` in `grinds.js`
 
 Rules for these modules:
