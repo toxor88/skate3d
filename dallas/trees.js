@@ -20,7 +20,7 @@ export function createTrees({reseed,plantNormals,windTime,sunDir,qualityLevel,ca
    plantNormals(shader)
    shader.uniforms.windTime=windTime
    // Thin leaflets lose coverage in the smaller mip levels. Restore it with distance.
-   shader.fragmentShader=(palm?'':'varying float crownShade;\n')+shader.fragmentShader.replace('#include <map_fragment>',`
+   shader.fragmentShader='#define LEAF_SHADOW\n'+(palm?'':'varying float crownShade;\n')+shader.fragmentShader.replace('#include <map_fragment>',`
     #include <map_fragment>
     vec2 footprint=fwidth(vMapUv)*2048.;
     diffuseColor.a*=1.+.3*max(0.,log2(max(footprint.x,footprint.y)));

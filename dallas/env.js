@@ -80,6 +80,9 @@ export function createEnv(params){
   }
  `
  T.ShaderChunk.shadowmap_pars_fragment=chunk.slice(0,basicBranch)+shadowFilter+chunk.slice(basicBranch).replace(basic,`
+  #ifdef LEAF_SHADOW
+  shadow=1.-dallasShadowTap(shadowMap,shadowCoord.xy,shadowMapSize,shadowCoord.z).x;
+  #else
   float receiver=shadowCoord.z;
   bool closeMap=shadowRadius<1.5;
   vec2 span=closeMap?vec2(3.2):vec2(48.,44.);
@@ -106,10 +109,20 @@ export function createEnv(params){
    }
    shadow=1.-covered/12.;
   }
+  #endif
  `)
  // A fixed PCF disk also keeps the default path independent of screen noise.
  T.ShaderChunk.shadowmap_pars_fragment=T.ShaderChunk.shadowmap_pars_fragment.replace(
   'float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2;', 'float phi = 0.785398;')
+ // Foliage is too busy to show a soft penumbra: materials that define LEAF_SHADOW read the map once.
+ const soft=/shadow = \(\s*texture\( shadowMap, vec3\( shadowCoord\.xy \+ vogelDiskSample\( 0[\s\S]*?\) \* 0\.2;/
+ if(!soft.test(T.ShaderChunk.shadowmap_pars_fragment))throw Error('Three.js shadow shader changed')
+ T.ShaderChunk.shadowmap_pars_fragment=T.ShaderChunk.shadowmap_pars_fragment.replace(soft,taps=>`
+  #ifdef LEAF_SHADOW
+   shadow=texture(shadowMap,shadowCoord.xyz);
+  #else
+   ${taps}
+  #endif`)
  const lighting=document.createElement('div')
  lighting.id='lighting'
  const ssrEnabled={value:false}

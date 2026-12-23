@@ -45,6 +45,9 @@ HUD and the main loop. Everything else lives in `dallas/`, one concern per file:
   the batches once and updates the levels every frame
 - Start: `warm-up.js` compiles all shaders and draws one unculled frame behind the loading message.
   Anything added to the scene later than that call compiles during play
+- From High up the park's sun shadow map is drawn only when a shadow-casting detail level or the shadow
+  type changes, at most every 12 frames (`refreshShadow` in `dallas.js`). Anything that moves and casts into it must set
+  `sun.shadow.needsUpdate=true`; the skates have their own map
 - Gameplay: `scoring.js`, `camera.js`, `free-camera.js`, `poses.js`; trick logic is shared with `game.js` in `grinds.js`
 
 Rules for these modules:

@@ -45,8 +45,8 @@ export function createLod(/** @type {{scene:T.Scene,bias?:number}} */{scene,bias
    const total=(/** @type {(g:T.BufferGeometry)=>number} */f)=>all.reduce((s,g)=>s+f(g),0)
    const mesh=new T.BatchedMesh(users.length,total(g=>g.attributes.position.count),total(g=>/** @type {T.BufferAttribute} */(g.index).count),material)
    mesh.name='lod-'+name
-   // Front-to-back sorting only pays off for blended surfaces here.
-   mesh.sortObjects=material.transparent
+   // Order matters for blended surfaces, and for foliage: near crowns first hide the ones behind.
+   mesh.sortObjects=material.transparent||material.alphaTest>0
    const ids=new Map(all.map(g=>[g,mesh.addGeometry(g)]))
    for(const o of users){
     // A level without this material keeps the nearest one that has it out of sight.
@@ -62,18 +62,24 @@ export function createLod(/** @type {{scene:T.Scene,bias?:number}} */{scene,bias
    scene.add(mesh);meshes.push(mesh)
   }
  }
- /** @param {...T.Vector3} eyes  one position per view; the nearest one decides */
+ /**
+  * @param {...T.Vector3} eyes  one position per view; the nearest one decides
+  * @returns {boolean} whether anything that casts a shadow changed
+  */
  function update(...eyes){
+  let recast=false
   for(const o of objects){
    const level=pickLevel(Math.min(...eyes.map(e=>e.distanceTo(o.centre))),o.limits,o.level)
    if(level===o.level)continue
    o.level=level
    for(const {mesh,id,shapes} of o.parts){
+    recast||=mesh.castShadow
     const shape=level<shapes.length?shapes[level]:-1
     mesh.setVisibleAt(id,shape>=0)
     if(shape>=0)mesh.setGeometryIdAt(id,shape)
    }
   }
+  return recast
  }
  return {place,build,update,objects,meshes}
 }

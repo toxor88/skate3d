@@ -107,7 +107,8 @@ export function createLighting({scene,renderer,qualityLevel,params,camA,camB,sky
    side:T.BackSide,depthWrite:false,fog:false
   }))
   dome.frustumCulled=false
-  dome.renderOrder=-1
+  // Last of the opaque objects: only the visible part of the sky is shaded.
+  dome.renderOrder=1
   scene.add(dome)
  }
  repeat(facadeMap,true);repeat(facadeNormal)

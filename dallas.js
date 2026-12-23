@@ -145,6 +145,20 @@ const bodies=skater?new Map([
  [riderB,skater.createSkater(riderB,bodyParts)]
 ]):null
 
+// With the skates in their own map nothing in the park's shadow map moves (leaves cast without
+// wind). Draw it only when a detail level or the shadow type changes, instead of every frame.
+const stillShadow=!!skateMapSize&&!bodies
+sun.shadow.autoUpdate=!stillShadow
+sun.shadow.needsUpdate=true
+let shadowType=renderer.shadowMap.type,staleShadow=false,shadowAge=0
+function refreshShadow(recast){
+ // Detail levels change in bursts while rolling: collect them for 12 frames.
+ staleShadow||=recast
+ if(++shadowAge>=12&&staleShadow||shadowType!==renderer.shadowMap.type)sun.shadow.needsUpdate=true
+ if(sun.shadow.needsUpdate){staleShadow=false;shadowAge=0}
+ shadowType=renderer.shadowMap.type
+}
+
 // ---------------------------------------------------------------- state
 // Presentation-only wheel inertia and take-off compression. Both run at the
 // same fixed step as the simulation and are shared between the two cameras.
@@ -805,7 +819,8 @@ const buildingMesh=lod.meshes.find(m=>m.name==='lod-building')
 const leafMeshes=lod.meshes.filter(m=>/leaf$/.test(m.name))
 const tests=[
  ['Alap (minden bekapcsolva)',()=>{},()=>{}],
- ['Nap-árnyék frissítése nélkül',()=>{sun.shadow.autoUpdate=false},()=>{sun.shadow.autoUpdate=true}],
+ stillShadow?['Nap-árnyék minden képkockában',()=>{sun.shadow.autoUpdate=true},()=>{sun.shadow.autoUpdate=false}]
+  :['Nap-árnyék frissítése nélkül',()=>{sun.shadow.autoUpdate=false},()=>{sun.shadow.autoUpdate=true}],
  ['Utómunka nélkül (AO, bloom, színhangolás)',()=>{postMode='none'},()=>{postMode='full'}],
  ['Bloom és színhangolás nélkül (csak AO)',()=>{postMode='ao'},()=>{postMode='full'}],
  ['Fűcsomók nélkül',()=>{for(const m of tuftMeshes)m.visible=false},()=>{for(const m of tuftMeshes)m.visible=true}],
@@ -885,6 +900,7 @@ await warmUp({renderer,scene,camera:camA,target:!compare&&post&&hdrOK&&postMode!
  ;[riderA.visible,riderB.visible]=shown
 }}).catch(error=>console.warn('Warm-up skipped',error))
 rig.init=effects.cut=true
+sun.shadow.needsUpdate=true // the warm-up frame was drawn without culling
 renderer.info.reset()
 message.remove()
 let last=performance.now()
@@ -909,7 +925,7 @@ renderer.setAnimationLoop(()=>{
  if(gpuTimer)gpuTimer.start()
  if(compare){
   for(const m of tuftMeshes)m.visible=true
-  lod.update(camA.position,camB.position)
+  refreshShadow(lod.update(camA.position,camB.position))
   sunVeil.value=clouds.update(camA.position,sun.shadow.matrix)
   renderer.setScissor(0,0,w,h)
   renderer.setScissorTest(true)
@@ -928,7 +944,7 @@ renderer.setAnimationLoop(()=>{
   camA.aspect=w/h;camA.updateProjectionMatrix()
   viewCamera(camA,version,paused?0:dt)
   if(fixedView){camA.position.fromArray(fixedView);camA.lookAt(...fixedView.slice(3))}
-  lod.update(camA.position)
+  refreshShadow(lod.update(camA.position))
   sunVeil.value=clouds.update(camA.position,sun.shadow.matrix)
   riderA.visible=version==='orig';riderB.visible=!riderA.visible
   if(!profile)for(const m of tuftMeshes)m.visible=m.boundingSphere.distanceToPoint(camA.position)<qualityLevel.range
