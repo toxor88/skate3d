@@ -129,7 +129,7 @@ export function createSplash({scene,puddleAt,light}){
   const strength=t.water*(1-puddle)
   t.at.copy(at)
   if(strength<.04){t.open=false;return}
-  const w=(.0055+.0035*strength)/step,l=here.set(at.x+dz*w,at.y+.0025,at.z-dx*w),rx=at.x-dz*w,rz=at.z+dx*w
+  const w=(.0034+.0021*strength)/step,l=here.set(at.x+dz*w,at.y+.0025,at.z-dx*w),rx=at.x-dz*w,rz=at.z+dx*w
   if(t.open){
    const a=slot*4;slot=(slot+1)%STRIPES
    spot.setXYZ(a,t.left.x,t.left.y,t.left.z);spot.setXYZ(a+1,t.right.x,t.right.y,t.right.z)
