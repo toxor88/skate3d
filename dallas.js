@@ -97,9 +97,9 @@ const lod=createLod({scene,bias:{low:.45,medium:.7,ultra:1.3,cinematic:1.8}[qual
 }
 
 // The surrounding streets and buildings live in dallas/neighbourhood.js.
-createNeighbourhood({scene,cement,lightFrom,streetLight,streetPack,lod})
+const buildingMaterials=createNeighbourhood({scene,cement,lightFrom,streetLight,streetPack,canvasTexture,mergeGeometries,lod})
 for(const model of weldModels)lod.place(model.model,model.matrix,{limits:[5,15]})
-lod.build({...carPack.materials,...palmPack.materials,...streetPack.materials,...treePack.materials,...shrubPack.materials,...debrisPack.materials,...litterMaterials,weld:fixing},{noShadow:['glass','gravel','weed','weld','litter']})
+lod.build({...carPack.materials,...palmPack.materials,...streetPack.materials,...treePack.materials,...shrubPack.materials,...debrisPack.materials,...litterMaterials,...buildingMaterials,weld:fixing},{noShadow:['glass','gravel','weed','weld','litter','building']})
 
 // Static batching, the flock, motes and landing dust live in dallas/batching.js.
 const {updateFlock,dust}=createBatching({scene,railSteel,mergeGeometries,add,available,ssrEnabled,hdrOK,qualityLevel,renderer,sunDir,windTime})
@@ -797,6 +797,7 @@ const fpsTarget=Number(params.get('fps')??60),frameGap=fpsTarget>0&&!params.has(
 // ?profile: measures on this machine what each part of the frame costs. Runs uncapped,
 // switches one part off at a time for 3 s (1 s settle + 2 s measured) and lists the frame times.
 const profile=params.has('profile')&&{i:-1,start:0,mark:0,frames:0,rows:[]}
+const buildingMesh=lod.meshes.find(m=>m.name==='lod-building')
 const leafMeshes=lod.meshes.filter(m=>/leaf$/.test(m.name))
 const tests=[
  ['Alap (minden bekapcsolva)',()=>{},()=>{}],
@@ -805,6 +806,7 @@ const tests=[
  ['Bloom és színhangolás nélkül (csak AO)',()=>{postMode='ao'},()=>{postMode='full'}],
  ['Fűcsomók nélkül',()=>{for(const m of tuftMeshes)m.visible=false},()=>{for(const m of tuftMeshes)m.visible=true}],
  ['Lomb nélkül (fák, pálmák, bokrok)',()=>{for(const m of leafMeshes)m.visible=false},()=>{for(const m of leafMeshes)m.visible=true}],
+ ...(buildingMesh?[['Épületrészletek nélkül',()=>{buildingMesh.visible=false},()=>{buildingMesh.visible=true}]]:[]),
  ...(roadRelief?[['Aszfalt-parallax nélkül',()=>{parallax.value=false},()=>{parallax.value=true}]]:[]),
  ['Fele ennyi képpont',()=>{renderer.setPixelRatio(renderer.getPixelRatio()*.7071)},()=>resize()]
 ]

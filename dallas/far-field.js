@@ -97,6 +97,9 @@ export function createFarField({add,canvasTexture,treeline,mergeGeometries,sky,s
    }
   })
   const blocks=[],tint=[],trim=[],beacons=[]
+  // Own random series for the roofs, so the towers and their windows stay as they are.
+  let roofSeed=613
+  const roofs=()=>(roofSeed=roofSeed*16807%2147483647)/2147483647
   function tower(a,d,w,h,style){
    const x=15+cos(a)*d,z=sin(a)*d,turn=r()*.55-.28,depth=w*(.65+r()*.45)
    const part=(width,height,len,y)=>new T.BoxGeometry(width,height,len).rotateY(turn).translate(x,y,z)
@@ -111,6 +114,15 @@ export function createFarField({add,canvasTexture,treeline,mergeGeometries,sky,s
    }
    blocks.push(g.rotateY(turn).translate(x,h/2-1,z))
    trim.push(part(w+.45,.65,depth+.45,h),part(w*.52,1.3+r()*2,depth*.64,h+.65))
+   // Lift houses, cooling units, ducts and tanks, so no roof ends in a straight line.
+   const on=(g,u,v)=>trim.push(g.translate(u*w,0,v*depth).rotateY(turn).translate(x,h+.3,z))
+   for(let i=0;i<5;i++){
+    const size=1.1+roofs()*2.3,tall=.9+roofs()*1.9
+    on(new T.BoxGeometry(size*(1+roofs()),tall,size).translate(0,tall/2,0),roofs()*.76-.38,roofs()*.76-.38)
+   }
+   on(new T.BoxGeometry(w*.42,.55,.7).translate(0,.5,0),.1-roofs()*.2,-.36)
+   if(roofs()<.4)on(new T.CylinderGeometry(1.15,1.15,2.1,8,1).translate(0,2,0),roofs()*.6-.3,.28)
+   if(roofs()<.6)on(new T.BoxGeometry(.13,4+roofs()*3,.13).translate(0,2.6,0),roofs()*.7-.35,roofs()*.7-.35)
    if(h>54){
     trim.push(part(w*.36,4,depth*.48,h+2.6),part(.35,11,.35,h+6))
     beacons.push(new T.SphereGeometry(.48,6,4).translate(x,h+11.5,z))

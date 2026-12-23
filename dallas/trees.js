@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {SB,toWorld,pathDist,surf,hillY,streetOffset,toPath,WALL_OUT,smooth} from './path.js'
+import {SB,toWorld,pathDist,surf,hillY,streetOffset,toPath,WALL_OUT,smooth,streetAngle,streetX,streetZ} from './path.js'
 
 const {sin,cos,PI,max,min,abs,sqrt,atan}=Math
 
@@ -84,7 +84,7 @@ export function createTrees({reseed,plantNormals,windTime,sunDir,qualityLevel,ca
   if(z>-1&&z<5)continue
   tree(x,z,.8+rand()*.6,Math.floor(rand()*3))
  }
- for(const [x,z,r] of [[-36,-33,1.05],[-33,-21,.89],[-37,-3,1.25],[-31,12,.84],[-38,23,1.18],[-22,-39,1.12],[-4,-35,.92],[12,-42,1.31],[26,-38,.96],[45,-39,1.25]])
+ for(const [x,z,r] of [[-36,-33,1.05],[-33,-21,.89],[-37,-3,1.25],[-35,10.5,.84],[-31.9,29.6,1.18],[-22,-39,1.12],[-4,-35,.92],[12,-42,1.31],[33.1,-30.4,.96],[45,-39,1.25]])
   plantTree(x,hillY(x,z),z,'tree0',8.3*r)
  {
   const {materials}=treePack
@@ -110,7 +110,10 @@ export function createTrees({reseed,plantNormals,windTime,sunDir,qualityLevel,ca
   // A tall one with a lower one leaning into it closes the row.
   for(const [name,height,off] of [[rnd()<.55?'shrub0':'shrub2',1.62*r,0],[rnd()<.5?'shrub1':'shrub2',1.1*r,.62*r]]){
    const a=rnd()*2*PI,sx=x+off*cos(a),sz=z+off*sin(a),k=height/shrubHeight[name],wide=k*(1.12+.25*rnd())
-   lod.place(shrubPack.models[name],new T.Matrix4().compose(new T.Vector3(sx,hillY(sx,sz)-.05,sz),new T.Quaternion().setFromAxisAngle(up,rnd()*2*PI),new T.Vector3(wide,k,wide)),{limits:[9,26,420],color:shrubColor(rnd())})
+   // The rows cross the street: nothing grows on the road or the pavements.
+   const across=streetOffset(sx,sz),paved=across>-.9&&across<15.1&&abs((sx-streetX)*cos(streetAngle)+(sz-streetZ)*sin(streetAngle))<46
+   const turn=rnd()*2*PI,tone=shrubColor(rnd())
+   if(!paved)lod.place(shrubPack.models[name],new T.Matrix4().compose(new T.Vector3(sx,hillY(sx,sz)-.05,sz),new T.Quaternion().setFromAxisAngle(up,turn),new T.Vector3(wide,k,wide)),{limits:[9,26,420],color:tone})
   }
  }
  // Palms from the model pack: own random stream, so the seeded park layout is untouched.

@@ -1,13 +1,17 @@
 import * as T from 'three'
 import {H} from './path.js'
+import {createBuildingDetails} from './building-details.js'
 
 const {sin,cos,PI,max,min,abs,sqrt,atan}=Math
 
 /**
  * Inland Southern California streets beyond the rideable bounds: two instanced box
- * batches for the architecture, no additional shadow pass.
+ * batches for the architecture, no additional shadow pass. Entrances and roof fittings
+ * come from dallas/building-details.js and go through the LOD system.
  */
-export function createNeighbourhood({scene,cement,lightFrom,streetLight,streetPack,lod}){
+export function createNeighbourhood({scene,cement,lightFrom,streetLight,streetPack,canvasTexture,mergeGeometries,lod}){
+ const details=createBuildingDetails({canvasTexture,mergeGeometries})
+ let house=0
  // Inland Southern California streets beyond the rideable bounds. Two
  // instanced box batches for the architecture; no additional shadow pass.
  function neighbourhood(){
@@ -15,7 +19,7 @@ export function createNeighbourhood({scene,cement,lightFrom,streetLight,streetPa
   const rnd=()=>(seed=seed*16807%2147483647)/2147483647
   const masonry=[],windows=[],o=new T.Object3D()
   const metal=0x34363a,frame=0xada99d
-  function apartments(x,z,y,turn,bays,levels,stucco,roof){
+  function apartments(x,z,y,turn,bays,levels,stucco,roof,entrance=true){
    const pitch=3.36,w=bays*pitch,h=levels*3.06,depth=10.4
    function part(u,v,d,sx,sy,sz,col,tilt=0,group=masonry,finish=0){
     o.position.set(x+u*cos(turn)+d*sin(turn),y+v,z-u*sin(turn)+d*cos(turn))
@@ -55,23 +59,61 @@ export function createNeighbourhood({scene,cement,lightFrom,streetLight,streetPa
     for(let j=0;j<5;j++)part(-w*.26,h+.5+j*.16,-3.04,1.9,.08,.08,metal)
    }
    // Condenser units: grouped on flat roofs, single ones on brackets between the windows.
-   const unit=(u,v,d,face=0,size=1)=>lod.place(streetPack.models.aircon,new T.Matrix4().compose(
+   const put=(model,u,v,d,{face=0,size=[1,1,1],limits=[14,45,170],color=null}={})=>lod.place(model,new T.Matrix4().compose(
     new T.Vector3(x+u*cos(turn)+d*sin(turn),y+v,z-u*sin(turn)+d*cos(turn)),
-    new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),turn+face),new T.Vector3(size,size,size)),{limits:[14,45,170]})
+    new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),turn+face),new T.Vector3(...size)),{limits,color})
+   const unit=(u,v,d,face=0,size=1)=>put(streetPack.models.aircon,u,v,d,{face,size:[size,size,size]})
    if(!roof)for(let i=0;i<5;i++)unit(w*(.06+.085*i),h+.12,-2.6-(i%2)*2.1,i%2?PI:0,1.25)
    const flue=w*(rnd()-.5)*.73
    part(flue,h+.98,-3,.68,2.32,.81,stucco)
    part(flue,h+2.17,-3,.87,.13,.98,metal)
    const offset=rnd()>.5?0:1
+   // The entrance takes the ground floor of the bay without balcony nearest the middle.
+   const id=house++,door=entrance?[...Array(bays).keys()].filter(i=>(i+offset)%3!==1).sort((a,b)=>Math.abs(a-(bays-1)/2)-Math.abs(b-(bays-1)/2))[0]:-1
+   const {models,plates}=details
+   if(door>=0){
+    const u=pitch*(door+.5-bays*.5),wall=new T.Color(stucco).lerp(new T.Color(1,1,1),.55)
+    put(models.entrance,u,0,0,{limits:[22,60,260],color:wall})
+    put(plates[id],u,0,0,{limits:[70]})
+    put(models.mailboxes,u+2.5,-.02,2.1,{face:-.12,limits:[24,90]})
+   }
+   roofFittings(id)
+   function roofFittings(id){
+    // Own random series: the windows keep theirs.
+    let state=881+id*97
+    const r=()=>(state=state*16807%2147483647)/2147483647,far=[26,190]
+    // Height of the roof d metres in front of the wall (negative = behind it).
+    const top=d=>roof?h+.92-(Math.abs(d+depth*.5)-2.85)*.249:h+.3
+    put(models.pots,flue,h+2.23,-3,{limits:far})
+    for(let k=0;k<3;k++){const d=-1.4-r()*7.4;put(models.stack,w*(-.42+.3*k+.1*r()),top(d),d,{limits:[24,120]})}
+    const back=-depth*.5-(roof?1.2:2.6)
+    put(models.antenna,w*(.18+.2*r()),top(back),back,{face:r()*6.3,limits:[30,210]})
+    for(let k=0;k<2;k++){const d=-.9-r()*1.6;put(models.dish,w*(-.4+.62*k+.12*r()),top(d),d,{face:2.6+.5*r()-turn,limits:far})}
+    if(roof){
+     for(const side of [-1,1])put(models.gutter,0,h+.13,-depth*.5+side*5.84,{size:[w+1.14,1,1],limits:[30,200]})
+     for(let k=0;k<2;k++)put(models.turbine,w*(-.2+.42*k+.08*r()),top(-3.6),-3.6,{size:[1.35,1.35,1.35],limits:far})
+    }else{
+     put(models.hatch,-w*.26+.3,h+.3,-3.02,{limits:[150]})
+     put(models.duct,w*.3,h+.3,-6.8,{face:PI/2,limits:[26,170]})
+     for(let k=0;k<2;k++)put(models.skylight,w*(-.05+.2*k),h+.3,-7.6,{limits:far})
+     // A low parapet with a metal cap around the flat roof.
+     for(const [u,d,sx,sz] of [[0,.02,w+.3,.24],[0,-depth-.02,w+.3,.24],[-w*.5-.03,-depth*.5,.24,depth+.28],[w*.5+.03,-depth*.5,.24,depth+.28]]){
+      part(u,h+.44,d,sx,.44,sz,stucco)
+      part(u,h+.68,d,sx+.08,.05,sz+.08,metal)
+     }
+    }
+   }
    for(let i=1;i<bays;i++){
     if((i+offset)%3===1||(i-1+offset)%3===1)continue
-    for(let j=0;j<levels;j++)if((i*7+j*5+bays)%4<2)unit(pitch*(i-bays*.5),3.06*j+.35,.27)
+    for(let j=0;j<levels;j++)if((i*7+j*5+bays)%4<2&&!(j===0&&(i===door||i===door+1)))unit(pitch*(i-bays*.5),3.06*j+.35,.27)
    }
    for(let i=0;i<bays;i++){
     const u=pitch*(i+.5-bays*.5),balcony=(i+offset)%3===1
     if(balcony)for(const edge of [-1,1])part(u+edge*1.41,h*.5,.71,.13,h,1.45,stucco)
     for(let j=0;j<levels;j++){
      const floor=j*3.06,sy=balcony?2.16:1.43,v=floor+2.38-sy*.5
+     // No window behind the entrance; the random numbers are drawn all the same.
+     if(i===door&&j===0){rnd();rnd();rnd();continue}
      part(u,v,.045,2.26,sy+.17,.115,0x514d47)
      part(u,v,.135,2.13,sy,.076,frame)
      const pane=[0x5a707e,0x737b77,0x8e8d7f,0x334651][Math.floor(rnd()*4)]
@@ -106,9 +148,9 @@ export function createNeighbourhood({scene,cement,lightFrom,streetLight,streetPa
   apartments(-49,26,H,PI/2,6,2,0xcbb89d,0x904634)
   apartments(-30,-50,H,0,5,3,0xbab5a5,0)
   apartments(-8,-49,H,0,6,2,0xe1ccad,0x95553b)
-  apartments(13,-52,3,0,5,3,0xcebba6,0x994528)
-  apartments(36,-48,0,0,6,2,0xc9c1b6,0)
-  apartments(57,-52,0,0,5,3,0xd7ba93,0x925034)
+  apartments(13,-52,H-.02,0,5,3,0xcebba6,0x994528)
+  apartments(36,-48,H-.04,0,6,2,0xc9c1b6,0)
+  apartments(57,-52,0,0,5,3,0xd7ba93,0x925034,false) // on the slope: its ground floor is half buried
   function draw(parts,mat){
    const mesh=new T.InstancedMesh(new T.BoxGeometry(),mat,parts.length)
    const finish=new Float32Array(parts.length)
@@ -192,5 +234,5 @@ export function createNeighbourhood({scene,cement,lightFrom,streetLight,streetPa
   draw(windows,glass)
  }
  neighbourhood()
- return {}
+ return details.materials
 }
