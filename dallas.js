@@ -7,7 +7,8 @@ import {camNames,createFeel,createAimCamera} from './dallas/camera.js'
 import {createSkateFinish} from './dallas/skate-finish.js'
 import {createEnv} from './dallas/env.js'
 import {loadAssets} from './dallas/assets.js'
-import {createWet} from './dallas/wet.js'
+import {createWet,puddleAt} from './dallas/wet.js'
+import {createSplash} from './dallas/splash.js'
 import {createDaytime} from './dallas/daytime.js'
 import {createLighting} from './dallas/lighting.js'
 import {createParkMaterials} from './dallas/park-materials.js'
@@ -120,6 +121,8 @@ lod.build({...carPack.materials,...palmPack.materials,...streetPack.materials,..
 
 // Static batching, the flock, motes and landing dust live in dallas/batching.js.
 const {updateFlock,dust}=createBatching({scene,railSteel,mergeGeometries,add,available,ssrEnabled,hdrOK,qualityLevel,renderer,sunDir,windTime,day})
+// Drops and wet wheel marks around the puddles live in dallas/splash.js.
+const splash=wet.on?createSplash({scene,puddleAt:(x,z)=>puddleAt(x,z,surf(x,z).y),light:day.haze[0].map((v,i)=>.55*v+.65*day.haze[1][i]+(day.lamps?[.3,.29,.3][i]:0))}):null
 // ---------------------------------------------------------------- riders
 // A = original topsoul (exact game.js values), B = video topsoul. Same physics, same position.
 const riderA=new T.Group(),riderB=new T.Group()
@@ -929,9 +932,10 @@ renderer.setAnimationLoop(()=>{
  if(!paused){advance(dt*(slow?.3:1));updateFeel(dt);windTime.value+=dt}
  if(fly.active)fly.update(dt)
  updateFlock(windTime.value)
- if(dust)dust(S,S.impact>.84&&!S.pivot?surf(S.x,S.z).kind:null)
+ if(dust&&!wet.on)dust(S,S.impact>.84&&!S.pivot?surf(S.x,S.z).kind:null)
  if(compare||version==="orig")placeRider(riderA,feetA,contactsA,'orig')
  if(compare||version==="video")placeRider(riderB,feetB,contactsB,'video')
+ if(splash&&!paused)splash.update(!compare&&version==='orig'?feetA:feetB,dt*(slow?.3:1))
  if(skateMapSize)followShadow(S.x,S.y,S.z)
  const w=canvasSize.x,h=canvasSize.y
  document.body.classList.toggle('moving',!paused&&(S.speed>1||S.mode==='air'||S.mode==='grind'))

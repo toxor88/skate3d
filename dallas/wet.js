@@ -1,4 +1,5 @@
 // @ts-check
+import * as T from 'three'
 import {streetAngle,streetX,streetZ} from './path.js'
 
 /** @typedef {{uniforms:Record<string,{value:any}>,vertexShader:string,fragmentShader:string}} Shader */
@@ -6,10 +7,29 @@ import {streetAngle,streetX,streetZ} from './path.js'
 const NOISE=`
  varying vec3 wetAt;
  uniform bool wetMirror;
- float wetHash(vec2 p){return fract(sin(dot(p,vec2(41.7,289.3)))*27183.137);}
- float wetNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
-  return mix(mix(wetHash(i),wetHash(i+vec2(1.,0.)),f.x),mix(wetHash(i+vec2(0.,1.)),wetHash(i+vec2(1.,1.)),f.x),f.y);}
+ uniform sampler2D wetMap;
+ float wetNoise(vec2 p){vec2 i=floor(p),f=fract(p);return texture2D(wetMap,(i+f*f*(3.-2.*f)+.5)/64.).r;}
 `
+
+/** Random heights on a 64 x 64 grid. The shader and puddleAt() read the same table. */
+const table=new Uint8Array(64*64)
+{
+ let seed=17437638
+ for(let i=0;i<table.length;i++)table[i]=(seed=seed*16807%2147483647)/2147483647*256
+}
+/** @param {number} x @param {number} y */
+function noise(x,y){
+ const i=Math.floor(x),j=Math.floor(y),ease=(/** @type {number} */f)=>f*f*(3-2*f),u=ease(x-i),v=ease(y-j)
+ const at=(/** @type {number} */a,/** @type {number} */b)=>table[(b&63)*64+(a&63)]/255
+ return (at(i,j)*(1-u)+at(i+1,j)*u)*(1-v)+(at(i,j+1)*(1-u)+at(i+1,j+1)*u)*v
+}
+/** Depth of the water at a level place, 0..1: the same formula as in the shader below. @param {number} x @param {number} z @param {number} y */
+export function puddleAt(x,z,y){
+ const broad=noise(x*.23+4,z*.23+4)*.55+noise(x*.71,z*.71)*.3+noise(x*2.9,z*2.9)*.15
+ const across=(x-streetX)*Math.sin(streetAngle)-(z-streetZ)*Math.cos(streetAngle)
+ const gutter=y>4&&across>2.75&&across<11.5?1-T.MathUtils.smoothstep(Math.min(Math.abs(across-3),Math.abs(across-11.25)),0,1.1):0
+ return T.MathUtils.smoothstep(broad+.13*gutter,.585,.635)
+}
 
 /**
  * The level after rain (?wet=1): damp ground is darker and shinier, and water stands where it is
@@ -18,6 +38,10 @@ const NOISE=`
  * @param {URLSearchParams} params
  */
 export function createWet(params){
+ const map=new T.DataTexture(table,64,64,T.RedFormat)
+ map.wrapS=map.wrapT=T.RepeatWrapping
+ map.magFilter=map.minFilter=T.LinearFilter
+ map.needsUpdate=true
  const on=params.get('wet')==='1',menu=/** @type {HTMLSelectElement|null} */(document.querySelector('#ground'))
  if(menu){
   menu.value=on?'1':'0'
@@ -47,6 +71,7 @@ export function createWet(params){
     return
    }
    sh.uniforms.wetMirror=mirror
+   sh.uniforms.wetMap={value:map}
    sh.vertexShader='varying vec3 wetAt;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nwetAt=(modelMatrix*vec4(transformed,1.)).xyz;')
    sh.fragmentShader=NOISE+sh.fragmentShader.replace('#include <metalnessmap_fragment>',`
     float wetUp=inverseTransformDirection(normalize(vNormal),viewMatrix).y;
