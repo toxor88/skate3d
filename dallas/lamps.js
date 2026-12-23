@@ -8,7 +8,7 @@ const CELLS=64,CELL=2,CORNER=/** @type {const} */([-60,-64]),MOST=32
 
 /**
  * Light from the street and park lamps for every lit material. A grid over the park names the
- * four strongest lamps of each cell, so a pixel never looks at more than four. No shadows.
+ * strongest lamps of each cell, at most four, so a pixel never looks at more. No shadows.
  * Create it before the first material compiles, call place() once the lamps stand.
  * @param {T.DirectionalLight} sun  its shadow coordinates give the world position in the shader
  * @param {number[]} color
@@ -35,19 +35,24 @@ export function createLamps(sun,color){
    vec2 cell=(here.xz-vec2(${CORNER.map(v=>v.toFixed(1)).join(',')}))/${CELL.toFixed(1)};
    if(all(greaterThanEqual(cell,vec2(0.)))&&all(lessThan(cell,vec2(${CELLS}.)))){
     vec4 ids=texelFetch(lampGrid,ivec2(cell),0)*255.;
+    // Strongest first. Foliage is too busy to show what the weaker ones add.
+    #ifdef LEAF_SHADOW
+    for(int k=0;k<2;k++){
+    #else
     for(int k=0;k<4;k++){
+    #endif
      int id=int(ids[k]+.5);
      if(id>=${MOST})break;
      vec4 spot=lampSpots[id];
      vec2 kind=lampKinds[id];
      vec3 path=spot.xyz-here;
      float d2=dot(path,path),fade=max(0.,1.-d2*d2/pow(kind.x,4.));
-     if(fade<=0.)continue;
-     vec3 dir=path*inversesqrt(d2);
+     vec3 dir=path*inversesqrt(d2),toLamp=mat3(viewMatrix)*dir;
+     if(fade<=0.||dot(toLamp,geometryNormal)<=0.)continue;
      float cone=mix(1.,smoothstep(-.05,.62,dir.y),kind.y);
      IncidentLight lamp;
      lamp.color=vec3(${color.map(v=>v.toFixed(3)).join(',')})*spot.w*cone*fade*fade/max(d2,.09);
-     lamp.direction=normalize(mat3(viewMatrix)*dir);
+     lamp.direction=toLamp;
      lamp.visible=true;
      RE_Direct(lamp,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);
     }
@@ -65,7 +70,13 @@ export function createLamps(sun,color){
    lamps.forEach((l,i)=>{spots.set([l.x,l.y,l.z,l.power],i*4);kinds.set([l.range,l.down],i*2)})
    for(let j=0;j<CELLS;j++)for(let i=0;i<CELLS;i++){
     const x=CORNER[0]+(i+.5)*CELL,z=CORNER[1]+(j+.5)*CELL
-    const near=lamps.map((l,id)=>({id,left:l.range+CELL-Math.hypot(l.x-x,l.z-z)})).filter(l=>l.left>0).sort((a,b)=>b.left-a.left).slice(0,4)
+    // Light about five metres below the lamp; what adds next to nothing to the cell is left out.
+    const near=lamps.map((l,id)=>{
+     const d2=(l.x-x)**2+(l.z-z)**2+25
+     return {id,light:l.power*Math.max(0,1-d2*d2/(l.range+CELL)**4)**2/d2}
+    }).sort((a,b)=>b.light-a.light)
+    const least=.02*(near.reduce((sum,l)=>sum+l.light,0)+.35)
+    near.splice(4);while(near.length&&near[near.length-1].light<least)near.pop()
     near.forEach((l,k)=>{cells[(j*CELLS+i)*4+k]=l.id})
    }
    grid.needsUpdate=true

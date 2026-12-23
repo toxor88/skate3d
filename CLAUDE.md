@@ -39,7 +39,7 @@ HUD and the main loop. Everything else lives in `dallas/`, one concern per file:
 - Rendering: `env.js` (renderer, scene, post targets, SSR/PCSS toggles), `assets.js` (all loading),
   `daytime.js` (every value that depends on the time of day, `?time=morning|noon|sunset|evening`; sunset is the
   reference look, don't put sun-dependent constants elsewhere), `lamps.js` (evening light of the street and park lamps:
-  a grid names the four nearest per cell), `lighting.js` (sun, sky, haze, skate shadow rig), `clouds.js` (cloud shadows on everything the sun lights, `?clouds=0`),
+  a grid names the strongest per cell, at most four), `lighting.js` (sun, sky, haze, skate shadow rig), `clouds.js` (cloud shadows on everything the sun lights, `?clouds=0`),
   `shafts.js` (light shafts from the sun's shadow map, half resolution, High and up, `?shafts=0`), `park-materials.js`, `parallax.js` (depth of the asphalt, High and up,
   `?pom=0` switches it off), `skate-finish.js`, `batching.js`
 - Models: `models.js` (loads the GLB packs in `assets/models/`), `lod.js` (distance-based detail; one
