@@ -34,3 +34,14 @@ shade weights, three levels of detail.
 Skates (not in these packs)
 "Inline skate toy keyholder (USD Aeon 60)" by Arnaud Chansavang, CC BY-NC-SA 4.0,
 https://creativecommons.org/licenses/by-nc-sa/4.0/ - full notice: Aeon60_LICENSE_ATTRIBUTION.txt
+
+debris.glb
+Poly Haven, CC0 1.0 (public domain), https://creativecommons.org/publicdomain/zero/1.0/
+https://polyhaven.com/a/namaqualand_stones_01
+https://polyhaven.com/a/dry_branches_medium_01
+https://polyhaven.com/a/dandelion_01
+https://polyhaven.com/a/weed_plant_02
+https://polyhaven.com/a/shrub_sorrel_01
+https://polyhaven.com/a/grass_bermuda_01
+Changes: simplified, stones rebuilt as small pebbles and grouped into patches, less saturated
+stones, grass grouped into tufts, three levels of detail.

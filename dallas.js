@@ -15,6 +15,7 @@ import {createTrees} from './dallas/trees.js'
 import {createFurniture} from './dallas/furniture.js'
 import {createCars} from './dallas/cars.js'
 import {createLod} from './dallas/lod.js'
+import {createDebris} from './dallas/debris.js'
 import {warmUp} from './dallas/warm-up.js'
 import {createFarField} from './dallas/far-field.js'
 import {createNeighbourhood} from './dallas/neighbourhood.js'
@@ -56,7 +57,7 @@ function renderPost(){
  renderer.render(gradeQuad,screenCam)
 }
 // Textures, HDR probes, the skate models and the park mesh library load in dallas/assets.js.
-const {skater,shadeRecesses,parkAssets,sky,cement,road,turf,facadeMap,facadeNormal,feetA,feetB,trunkScan,leafPhoto,leafMask,fallenLeaf,fallenMask,bodyParts,stepLight,streetLight,lightFrom,carPack,palmPack,streetPack,treePack}=await loadAssets({tex,aniso,qualityLevel,scan,message})
+const {skater,shadeRecesses,parkAssets,sky,cement,road,turf,facadeMap,facadeNormal,feetA,feetB,trunkScan,leafPhoto,leafMask,fallenLeaf,fallenMask,bodyParts,stepLight,streetLight,lightFrom,carPack,palmPack,streetPack,treePack,debrisPack}=await loadAssets({tex,aniso,qualityLevel,scan,message})
 // Skate finish (liner/frame prints, per-material shaders) lives in dallas/skate-finish.js.
 const {skateFinish,kit}=createSkateFinish({canvasTexture})
 // Sun, sky, haze, skate finish and the skate shadow rig live in dallas/lighting.js.
@@ -82,13 +83,15 @@ const lod=createLod({scene,bias:{low:.45,medium:.7,ultra:1.3,cinematic:1.8}[qual
  createFurniture({roadPoint,canopyShade,add,mergeGeometries,scene,canvasTexture,trunkScan,streetPack,lod})
  // Parked cars live in dallas/cars.js.
  createCars({roadPoint,mergeGeometries,add,boxGeo,asphalt,carPack,lod,canvasTexture})
+ // Gravel and weeds live in dallas/debris.js.
+ createDebris({roadPoint,debrisPack,lod,windTime,sunDir})
  // The far field (city ground, tree belt, skyline) lives in dallas/far-field.js.
  createFarField({add,canvasTexture,leafMap,mergeGeometries,sky,skyLookup})
 }
 
 // The surrounding streets and buildings live in dallas/neighbourhood.js.
 createNeighbourhood({scene,cement,lightFrom,streetLight,streetPack,lod})
-lod.build({...carPack.materials,...palmPack.materials,...streetPack.materials,...treePack.materials},{noShadow:['glass']})
+lod.build({...carPack.materials,...palmPack.materials,...streetPack.materials,...treePack.materials,...debrisPack.materials},{noShadow:['glass','gravel','weed']})
 
 // Static batching, the flock, motes and landing dust live in dallas/batching.js.
 const {updateFlock,dust}=createBatching({scene,railSteel,mergeGeometries,add,available,ssrEnabled,hdrOK,qualityLevel,renderer,sunDir,windTime})
