@@ -52,7 +52,11 @@ export function photograph(layers,at,outward,radius,size){
    }
   }
  }
- const out=Buffer.alloc(size*size*4)
+ return shrink(colour,depth,size)
+}
+/** 3 x 3 supersampled colour and coverage to RGBA. */
+function shrink(colour,depth,size){
+ const S=size*3,out=Buffer.alloc(size*size*4)
  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
   let n=0;const sum=[0,0,0]
   for(let j=0;j<9;j++){const o=(y*3+floor(j/3))*S+x*3+j%3;if(depth[o]>-1/0){n++;for(let k=0;k<3;k++)sum[k]+=colour[o*3+k]}}
@@ -63,6 +67,47 @@ export function photograph(layers,at,outward,radius,size){
  return out
 }
 const abs=Math.abs
+/**
+ * A whole plant from the side (orthographic, base at the bottom edge, centred), size x size RGBA.
+ * layers: [{part, texture, tint, leaf}]; wood without a texture gets one bark colour.
+ */
+export function portrait(layers,turn,size){
+ const S=size*3,colour=new Float32Array(S*S*3),depth=new Float32Array(S*S).fill(-1/0),lo=[1/0,1/0,1/0],hi=[-1/0,-1/0,-1/0]
+ for(const {part:{pos}} of layers)for(let i=0;i<pos.length;i++){lo[i%3]=min(lo[i%3],pos[i]);hi[i%3]=max(hi[i%3],pos[i])}
+ const mid=lo.map((v,k)=>(v+hi[k])/2),half=lo.map((v,k)=>(hi[k]-v)/2),c=cos(turn),s=sin(turn)
+ const scale=S*.97/max(half[1]*2,hypot(half[0]*c,half[2]*s)*2.1)
+ for(const {part:p,texture:t,tint=[1,1,1],leaf} of layers){
+  const n=p.pos.length/3,q=new Float32Array(n*3)
+  for(let i=0;i<n;i++){
+   const x=p.pos[i*3]-mid[0],z=p.pos[i*3+2]-mid[2]
+   q[i*3]=S/2+(x*c+z*s)*scale;q[i*3+1]=S-(p.pos[i*3+1]-lo[1])*scale;q[i*3+2]=z*c-x*s
+  }
+  for(let i=0;i<p.index.length;i+=3){
+   const [a,b,d]=[p.index[i],p.index[i+1],p.index[i+2]],[ax,ay,bx,by,dx,dy]=[q[a*3],q[a*3+1],q[b*3],q[b*3+1],q[d*3],q[d*3+1]]
+   const area=(bx-ax)*(dy-ay)-(by-ay)*(dx-ax)
+   if(abs(area)<1e-9)continue
+   const x0=max(0,ceil(min(ax,bx,dx)-.5)),x1=min(S-1,floor(max(ax,bx,dx)+.5)),y0=max(0,ceil(min(ay,by,dy)-.5)),y1=min(S-1,floor(max(ay,by,dy)+.5))
+   if(x0>x1||y0>y1)continue
+   // Light from above, less of it deep in the crown.
+   const out=[0,1,2].map(k=>(p.pos[a*3+k]-mid[k])/half[k]),shade=leaf?(.38+.62*min(1,hypot(...out)))*(.72+.28*max(-1,out[1])):.55
+   for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+    const w1=((x-ax)*(dy-ay)-(y-ay)*(dx-ax))/area,w2=((bx-ax)*(y-ay)-(by-ay)*(x-ax))/area,w0=1-w1-w2
+    if(w0<0||w1<0||w2<0)continue
+    const z=w0*q[a*3+2]+w1*q[b*3+2]+w2*q[d*3+2],o=y*S+x
+    if(z<=depth[o])continue
+    let rgb=[96,82,66]
+    if(t){
+     const u=j=>min(t.size-1,max(0,floor((w0*p.uv[a*2+j]+w1*p.uv[b*2+j]+w2*p.uv[d*2+j])*t.size))),k=(u(1)*t.size+u(0))*3
+     rgb=[t.data[k],t.data[k+1],t.data[k+2]]
+     if(rgb[0]+rgb[1]+rgb[2]<66)continue
+    }
+    depth[o]=z
+    for(let k=0;k<3;k++)colour[o*3+k]=rgb[k]*shade*tint[k]
+   }
+  }
+ }
+ return shrink(colour,depth,size)
+}
 /** Centres of `count` leaf clusters, spread over the crown in proportion to the leaves. */
 export function spread(list,cell,rnd){
  const cells=new Map()

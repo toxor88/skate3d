@@ -29,7 +29,14 @@ Poly Haven, CC0 1.0 (public domain), https://creativecommons.org/publicdomain/ze
 https://polyhaven.com/a/tree_small_02
 https://polyhaven.com/a/island_tree_02
 Changes: simplified wood, leaves replaced by cards photographed from the scanned crown, wind and
-shade weights, three levels of detail.
+shade weights, three levels of detail. Side views of both trees in one texture for the horizon.
+
+shrubs.glb
+Poly Haven, CC0 1.0 (public domain), https://creativecommons.org/publicdomain/zero/1.0/
+https://polyhaven.com/a/searsia_lucida
+https://polyhaven.com/a/othonna_cerarioides
+Changes: three of the plants, scaled, built like the trees (simplified wood, leaf cards),
+three levels of detail.
 
 Skates (not in these packs)
 "Inline skate toy keyholder (USD Aeon 60)" by Arnaud Chansavang, CC BY-NC-SA 4.0,

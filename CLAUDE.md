@@ -34,7 +34,7 @@ HUD and the main loop. Everything else lives in `dallas/`, one concern per file:
 - Geometry: `path.js` (stair profile, plan curve, terrain, `surf`), `spot.js` (stairs, walls, fence, street), `wear.js` (chipped edges, weld beads),
   `grass.js`, `trees.js`, `debris.js` (gravel, twigs, weeds; own random series),
   `decals.js` (gum, spills, survey paint, tags, stickers: one mesh, one texture; stickers are ray-projected),
-  `litter.js` (cigarette ends, cans, paper), `furniture.js`, `cars.js`, `far-field.js`, `neighbourhood.js`
+  `litter.js` (cigarette ends, cans, paper), `furniture.js`, `cars.js`, `far-field.js` (its tree line uses side views baked into `trees.glb`), `neighbourhood.js`
 - Rendering: `env.js` (renderer, scene, post targets, SSR/PCSS toggles), `assets.js` (all loading),
   `lighting.js` (sun, sky, haze, skate shadow rig), `park-materials.js`, `parallax.js` (depth of the asphalt, High and up,
   `?pom=0` switches it off), `skate-finish.js`, `batching.js`
@@ -52,7 +52,7 @@ Rules for these modules:
   reordering code that calls it changes the scenery, so check with `npm run visual:check`.
 - A new file in `dallas/` needs no allowlist change (`server.mjs` and `build-pages.mjs` take the folder).
 
-Model packs: `node scripts/assets/build-models.mjs <source folder> [cars|palms|street|trees|debris]` rebuilds
+Model packs: `node scripts/assets/build-models.mjs <source folder> [cars|palms|street|trees|shrubs|debris]` rebuilds
 `assets/models/*.glb` from the downloaded originals (three detail levels, textures at most 2K, Meshopt).
 Only add sources whose licence allows redistribution, and list them in `assets/models/LICENSES.txt`.
 

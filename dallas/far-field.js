@@ -7,54 +7,47 @@ const {sin,cos,PI,max,min,abs,sqrt,atan}=Math
  * The far field: flat city ground, a belt of tree crowns that hides its edge and a hazy
  * skyline of low buildings.
  */
-export function createFarField({add,canvasTexture,leafMap,mergeGeometries,sky,skyLookup}){
+export function createFarField({add,canvasTexture,treeline,mergeGeometries,sky,skyLookup}){
  // Far field: flat city ground, a belt of tree crowns that hides its edge, and a hazy
  // downtown skyline down the slope. Each is one merged mesh without shadows.
  {
   let fs=23
   const r=()=>(fs=fs*16807%2147483647)/2147483647
   add(new T.RingGeometry(74,520,48).rotateX(-PI/2),new T.MeshLambertMaterial({color:0x56633a}),false).position.set(15,-.5,0)
-  // The park boundary is over 100 m away. Bake four different canopies
-  // from the same sprays as the foreground, with stems and gaps between limbs.
-  const beltMap=canvasTexture(2048,512,(g)=>{
-   let state=251
-   const random=()=>(state=state*16807%2147483647)/2147483647
-   for(let j=0;j<4;j++){
-    g.save()
-    g.translate(512*j,0)
-    g.lineCap='round'
-    g.strokeStyle='#40392c';g.lineWidth=14
-    g.beginPath();g.moveTo(256,512);g.lineTo(244,266);g.stroke()
-    for(let b=0;b<12;b++){
-     const x=88+random()*330,y=105+random()*135+abs(x-256)*.45
-     g.strokeStyle='#373224';g.lineWidth=4
-     g.beginPath();g.moveTo(249,376);g.quadraticCurveTo(x,y+76,x,y);g.stroke()
-     for(let k=0;k<16;k++){
-      const size=80+random()*95
-      g.drawImage(leafMap.image,x-size/2+random()*74-37,y-size/2+random()*82-41,size,size)
-     }
-    }
-    g.restore()
-   }
-  })
-  beltMap.wrapS=beltMap.wrapT=T.ClampToEdgeWrapping
+  // The park boundary is over 100 m away: side views of the scanned trees, two species with
+  // four views each (made by scripts/assets/trees.mjs).
   const belt=[],colors=[]
   for(let i=0;i<590;i++){
    const a=r()*PI*2,d=103+r()**1.5*88,x=15+cos(a)*d,z=sin(a)*d
    if((x<96&&abs(z)<86)||x<-45)continue
    const h=3.4+r()**1.5*9,w=h*(.68+r()*.73)
-   const crown=new T.PlaneGeometry(w,h).toNonIndexed(),uv=crown.attributes.uv
-   const k=.14+r()*.27
+   // The trees fill 97 % (top row) and 75 % (bottom row) of the height of their tile.
+   const row=i%5<3?1:0,view=i*7%4,high=h/(row?.97:.75),wide=(high*.8+w*.2)*(i%2?-1:1)
+   const crown=new T.PlaneGeometry(abs(wide),high).toNonIndexed(),uv=crown.attributes.uv
+   const k=.5+r()*.62
    for(let j=0;j<uv.count;j++){
-    const v=uv.getY(j),shade=k*(.3+v*.78)
-    uv.setX(j,(i%4+.03+uv.getX(j)*.94)/4)
-    colors.push(shade*.79,shade,shade*.83)
+    const v=uv.getY(j),shade=k*(.45+v*.6)
+    const u=wide<0?1-uv.getX(j):uv.getX(j)
+    // The file's texture has its first row at v = 0.
+    uv.setXY(j,(view+.01+u*.98)/4,(1-v+(row?0:1))/2)
+    colors.push(shade*.82,shade,shade*.9)
    }
-   belt.push(crown.rotateY(-PI/2-a).translate(x,h*.5-.85,z))
+   // Sunk into the falling ground, so the crowns close the horizon.
+   belt.push(crown.rotateY(-PI/2-a).translate(x,high*.5-.85-h*(row?.3:.2),z))
   }
   const boundary=mergeGeometries(belt)
   boundary.setAttribute('color',new T.Float32BufferAttribute(colors,3))
-  add(boundary,new T.MeshBasicMaterial({map:beltMap,vertexColors:true,alphaTest:.32}),false)
+  const trees=new T.MeshBasicMaterial({map:treeline,vertexColors:true,alphaTest:.32})
+  // Twigs lose coverage in the smaller mip levels. Restore it with distance.
+  trees.onBeforeCompile=sh=>{
+   sh.fragmentShader=sh.fragmentShader.replace('#include <map_fragment>',`
+    #include <map_fragment>
+    vec2 footprint=fwidth(vMapUv)*vec2(2048.,1024.);
+    diffuseColor.a*=1.+.35*max(0.,log2(max(footprint.x,footprint.y)));
+   `)
+  }
+  trees.customProgramCacheKey=()=>'treeline'
+  add(boundary,trees,false)
   // Two overlapping ridgelines beyond the city. Small, irregular notches break up
   // the silhouette. Vertex shading keeps the distant chaparral cheap.
   const ridges=[],tones=[]

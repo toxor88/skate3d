@@ -7,54 +7,20 @@ const {sin,cos,PI,max,min,abs,sqrt,atan}=Math
  * Trees, palms, shrubs and the drought-tolerant planting, merged per material and
  * added to the scene. Uses the seeded park layout random stream in a fixed order.
  */
-export function createTrees({reseed,leafPhoto,leafMask,canvasTexture,plantNormals,windTime,sunDir,qualityLevel,canopyShade,rand,add,mergeGeometries,sun,roadPoint,palmPack,treePack,lod,scene,bermudaScan,stoneScan,bushScan,cement}){
- let foliageMesh
- const cores=[],blobs=[]
+export function createTrees({reseed,plantNormals,windTime,sunDir,qualityLevel,canopyShade,rand,add,mergeGeometries,roadPoint,palmPack,treePack,shrubPack,lod,scene,bermudaScan,stoneScan,cement}){
  // The layout seed is independent of the number of strokes used by other textures.
  reseed(353973178)
- const core=new T.MeshLambertMaterial({color:0x26301f})
- // Assemble a single cutout from the three pinnate sprays of the jacaranda
- // scan. Only the resulting foliage map is sent to the GPU.
- const sheet=document.createElement('canvas')
- sheet.width=sheet.height=1024
- const ctx=sheet.getContext('2d',{willReadFrequently:true})
- ctx.drawImage(leafPhoto.image,0,0)
- const photo=ctx.getImageData(0,0,1024,1024)
- ctx.drawImage(leafMask.image,0,0)
- const alpha=ctx.getImageData(0,0,1024,1024).data
- for(let i=0;i<alpha.length;i+=4)photo.data[i+3]=alpha[i]
- ctx.putImageData(photo,0,0)
- leafPhoto.dispose();leafMask.dispose()
- const leafMap=canvasTexture(1024,1024,(g,w,h)=>{
-  for(let i=0;i<11;i++){
-   g.save()
-   g.translate(w*.5,h*.5)
-   g.rotate(i*2.4)
-   const len=330+125*sin(13*i+.5)
-   // Each crop starts at the stem base and extends along its local x axis.
-   if(i%2)g.drawImage(sheet,0,349,395,336,-22,-len*.39,len,len*.78)
-   else{
-    g.scale(-1,1)
-    g.drawImage(sheet,265,607,759,417,-len,-len*.295,len+22,len*.59)
-   }
-   g.restore()
-  }
- })
- leafMap.wrapS=leafMap.wrapT=T.ClampToEdgeWrapping
- // Lambert: leaves are fully matt, and the cards overlap many layers deep, so the
- // cheaper shader matters (measured: foliage was the most expensive part of the frame).
- const foliage=new T.MeshLambertMaterial({map:leafMap,alphaTest:.27,vertexColors:true})
  // Wind strength increases along the spine of a frond. Bend only foliage,
  // leaving the trunk and the point where each frond attaches stationary.
- // kind: '' = merged world-space cards, 'palm' / 'crown' = batched models with sway (and shade) in uv1.
+ // kind: 'palm' or 'crown' (trees and shrubs); sway (and the crown's shade) come from uv1.
  function breeze(mat,kind){
-  const palm=kind==='palm',model=!!kind
+  const palm=kind==='palm'
   mat.side=T.DoubleSide
   mat.onBeforeCompile=shader=>{
    plantNormals(shader)
    shader.uniforms.windTime=windTime
    // Thin leaflets lose coverage in the smaller mip levels. Restore it with distance.
-   if(model)shader.fragmentShader=(palm?'':'varying float crownShade;\n')+shader.fragmentShader.replace('#include <map_fragment>',`
+   shader.fragmentShader=(palm?'':'varying float crownShade;\n')+shader.fragmentShader.replace('#include <map_fragment>',`
     #include <map_fragment>
     vec2 footprint=fwidth(vMapUv)*2048.;
     diffuseColor.a*=1.+.3*max(0.,log2(max(footprint.x,footprint.y)));
@@ -69,54 +35,22 @@ export function createTrees({reseed,leafPhoto,leafMask,canvasTexture,plantNormal
     outgoingLight+=diffuseColor.rgb*vec3(1.48,.93,.34)*through*(.14+.92*rim);
     #include <opaque_fragment>
    `)
-   shader.vertexShader='uniform float windTime;\n'+(model?'attribute vec2 uv1;\n'+(palm?'':'varying float crownShade;\n'):'')+shader.vertexShader.replace('#include <begin_vertex>',`
+   shader.vertexShader='uniform float windTime;\n'+'attribute vec2 uv1;\n'+(palm?'':'varying float crownShade;\n')+shader.vertexShader.replace('#include <begin_vertex>',`
     #include <begin_vertex>
-    ${model?'vec2 anchor=batchingMatrix[3].xz;':'vec2 anchor=position.xz;'}
-    ${kind==='crown'?'crownShade=uv1.y;':''}
-    float phase=dot(anchor,vec2(.48,.31))${palm?'+position.x*.5':model?'+position.x*.9+position.y*.6':''};
+    vec2 anchor=batchingMatrix[3].xz;
+    ${palm?'':'crownShade=uv1.y;'}
+    float phase=dot(anchor,vec2(.48,.31))${palm?'+position.x*.5':'+position.x*.9+position.y*.6'};
     float gust=sin(windTime*1.35+phase)+.38*sin(windTime*3.1+phase*2.7);
-    float amount=${palm?'uv1.x*.13':model?'uv1.x*.055':'.036'};
+    float amount=${palm?'uv1.x*.13':'uv1.x*.055'};
     transformed+=amount*vec3(gust,.4*cos(windTime*1.75+phase),.6*gust);
    `)
   }
   mat.customProgramCacheKey=()=>kind+'LeafWind'
  }
- breeze(foliage,'')
- // Foliage = alpha-tested leaf cards around each canopy blob. Normals point away from the
- // blob centre so a crown shades as one soft volume. Use a separate layout seed.
+ // Trees and shrubs have their own layout seed.
  let leafSeed=11
  const rnd=()=>(leafSeed=leafSeed*16807%2147483647)/2147483647
- const F={pos:[],nor:[],uv:[],col:[],index:[]}
- const cq=new T.Vector3(),ct=new T.Vector3(),cb=new T.Vector3(),cn=new T.Vector3()
- const corners=[[-1,-1],[1,-1],[1,1],[-1,1]]
- function card(x,y,z,nx,ny,nz,size,shade,tint){
-  cn.set(nx,ny,nz).normalize()
-  cq.set(nx+(rnd()-.5)*1.5,ny+(rnd()-.5)*1.5,nz+(rnd()-.5)*1.5).normalize()
-  ct.set(rnd()-.5,rnd()-.5,rnd()-.5).cross(cq).normalize()
-  cb.crossVectors(cq,ct)
-  const offset=F.pos.length/3
-  for(const i of [0,1,2,0,2,3])F.index.push(offset+i)
-  for(const [u,v] of corners){
-   F.pos.push(x+(ct.x*u+cb.x*v)*size,y+(ct.y*u+cb.y*v)*size,z+(ct.z*u+cb.z*v)*size)
-   F.nor.push(cn.x,cn.y,cn.z)
-   F.uv.push(u*.5+.5,v*.5+.5)
-   F.col.push(tint[0]*shade,tint[1]*shade,tint[2]*shade)
-  }
- }
- function crown(x,y,z,r,tint,density,background=false){
-  const n=Math.round(48*density*(r/1.7)**2)
-  for(let k=0;k<n;k++){
-   const u=rnd()*2-1,a=rnd()*2*PI,q=sqrt(1-u*u),dx=q*cos(a),dz=q*sin(a),d=r*(.55+.67*rnd())
-   // darker underneath and inside, as if the crown shadowed itself
-   const shade=(.5+.5*(u*.5+.5))*(.82+.36*rnd())
-   card(x+dx*d,y+u*d*.72,z+dz*d,dx,u+.3,dz,r*(.46+.31*rnd())/sqrt(density),shade,tint)
-  }
-  const g=new T.IcosahedronGeometry(r*.43,0);g.scale(1,.72,1);g.translate(x,y,z);cores.push(g)
-  if(background||qualityLevel.samples)return
-  const b=new T.IcosahedronGeometry(r*.81,x>SB+28||!qualityLevel.samples?0:1);b.scale(1,.72,1);b.translate(x,y,z);blobs.push(b)
- }
  const up=new T.Vector3(0,1,0),bq=new T.Quaternion()
- const tints=[[1.24,1.12,.88],[.87,1.09,.94],[1.02,1.12,.81]]
  // Scanned trees from the model pack (positions in path coordinates s, n).
  const treeLimits=[15,40,420]
  function plantTree(x,y,z,name,height){
@@ -159,41 +93,25 @@ export function createTrees({reseed,leafPhoto,leafMask,canvasTexture,plantNormal
   materials.leaf=leaf
   materials.bark.color.setRGB(1.35,1.3,1.25)
  }
+ // Scanned shrubs: two species, three shapes, heights in metres as built.
+ const shrubHeight={shrub0:2,shrub1:1.3,shrub2:1.5}
+ const shrubColor=k=>new T.Color(.84+.34*k,.94+.12*k,.98-.22*k)
+ {
+  const {materials}=shrubPack
+  const leaf=new T.MeshLambertMaterial({map:materials['shrub-leaf'].map,color:new T.Color(1.6,1.55,1.3),alphaTest:.35})
+  breeze(leaf,'crown')
+  materials['shrub-leaf']=leaf
+ }
  // Irregular clusters of evergreen shrubs break up the foundations.
  for(let i=0;i<88;i++){
   const x=i<40?-39+rnd()*2:(i-40)*1.78-33,z=i<40?i*1.72-38:-42+rnd()*2
   if(rnd()<.2)continue
   const r=.78+rnd()*.82
-  crown(x,hillY(x,z)+.43*r,z,r,tints[1],.54,true)
- }
- add(mergeGeometries(cores),core)
- function buildFoliage(){
-  const g=new T.BufferGeometry()
-  g.setAttribute('position',new T.Float32BufferAttribute(F.pos,3))
-  g.setAttribute('normal',new T.Float32BufferAttribute(F.nor,3))
-  g.setAttribute('uv',new T.Float32BufferAttribute(F.uv,2))
-  g.setAttribute('color',new T.Float32BufferAttribute(F.col,3))
-  g.setIndex(F.index)
-  foliageMesh=add(g,foliage)
-  // Only a subset of the crown casts shadows. Keep the same silhouette and
-  // holes as the photographed branches, with no second set of vertex buffers.
-  foliageMesh.castShadow=false
-  let proxy
-  if(qualityLevel.samples){
-   const casts=new T.BufferGeometry(),faces=[]
-   for(const name of ['position','normal','uv'])casts.setAttribute(name,g.attributes[name])
-   const stride=qualityLevel.detail?3:5
-   for(let i=0;i<F.index.length;i+=6*stride){
-    const k=F.index[i]*3,x=F.pos[k],z=F.pos[k+2]
-    if(x>50||abs(z-.065*x)>29)continue
-    faces.push(...F.index.slice(i,i+6))
-   }
-   casts.setIndex(faces)
-   proxy=add(casts,new T.MeshBasicMaterial({map:leafMap,alphaTest:.32,side:T.DoubleSide}))
-  }else proxy=add(mergeGeometries(blobs),new T.MeshBasicMaterial())
-  proxy.layers.set(2)
-  sun.shadow.camera.layers.enable(2)
-  proxy.receiveShadow=false
+  // A tall one with a lower one leaning into it closes the row.
+  for(const [name,height,off] of [[rnd()<.55?'shrub0':'shrub2',1.62*r,0],[rnd()<.5?'shrub1':'shrub2',1.1*r,.62*r]]){
+   const a=rnd()*2*PI,sx=x+off*cos(a),sz=z+off*sin(a),k=height/shrubHeight[name],wide=k*(1.12+.25*rnd())
+   lod.place(shrubPack.models[name],new T.Matrix4().compose(new T.Vector3(sx,hillY(sx,sz)-.05,sz),new T.Quaternion().setFromAxisAngle(up,rnd()*2*PI),new T.Vector3(wide,k,wide)),{limits:[9,26,420],color:shrubColor(rnd())})
+  }
  }
  // Palms from the model pack: own random stream, so the seeded park layout is untouched.
  {
@@ -227,7 +145,7 @@ export function createTrees({reseed,leafPhoto,leafMask,canvasTexture,plantNormal
  {
   let state=348
   const r=()=>(state=state*16807%2147483647)/2147483647
-  const P=[],C=[],indices=[],rocks=[],bushes=[],blades=[]
+  const P=[],C=[],indices=[],rocks=[],blades=[]
   let gardenSeed=2026
   const noise=()=>(gardenSeed=gardenSeed*16807%2147483647)/2147483647
   const up=new T.Vector3(0,1,0)
@@ -270,21 +188,16 @@ export function createTrees({reseed,leafPhoto,leafMask,canvasTexture,plantNormal
      else rocks.push(new T.DodecahedronGeometry(size*.59,1).scale(1,.54,.73).rotateY(yaw).translate(x,y,z))
      continue
     }
-    const shrub=bushScan&&(j===1||j===6&&qualityLevel.samples)
+    const shrub=j===1||j===6&&qualityLevel.samples
     if(shrub){
      const s=.53+size*.88
-     plant(bushes,x,z,noise()*2*PI,s,s*(.65+.32*noise()),.23,.052)
-     // Broad, low leaf clusters around the taller shoots, anchored to the slope.
-     for(let group=0;group<3;group++){
-      const angle=group*2.4+.84*x, radius=s*(group===0?.39:.26)
-      const cx=x+group*.18*s*cos(angle),cz=z+group*.18*s*sin(angle)
-      const cy=hillY(cx,cz)+radius*.61
-      for(let k=0;k<(group?18:32);k++){
-       const a=k*2.4,u=rnd()*1.5-.48,h=sqrt(max(0,1-u*u))
-       const dx=cos(a)*h,dz=sin(a)*h,d=radius*(.54+.52*rnd())
-       card(cx+dx*d,cy+u*d*.82,cz+dz*d,dx,u+.45,dz,radius*(.44+.28*rnd()),
-        (.61+.42*u)*(.81+.3*rnd()),[1.52,1.26,.78])
-      }
+     // The taller shrub with a lower one at its foot, both following the slope.
+     // The first bed lies in front of the park sign: keep it low.
+     const tall=ps<2?.62:1.25
+     for(const [name,height,off] of [[j===1?'shrub0':'shrub2',tall*s,0],['shrub1',.72*s,.5*s]]){
+      const a=rnd()*2*PI,k=height/shrubHeight[name],spot=[]
+      plant(spot,x+off*cos(a),z+off*sin(a),rnd()*2*PI,k*(1.05+.2*rnd()),k,.23,.04)
+      lod.place(shrubPack.models[name],spot[0],{limits:[9,26,300],color:shrubColor(rnd())})
      }
      canopyShade(x,z,s*1.15,.36)
      canopyShade(x-.53*s,z,s,.27)
@@ -325,41 +238,36 @@ export function createTrees({reseed,leafPhoto,leafMask,canvasTexture,plantNormal
    const [geo,map,normalMap,arm]=stoneScan
    batch(geo,new T.MeshStandardMaterial({map,normalMap,roughnessMap:arm,aoMap:arm,aoMapIntensity:.72}),rocks,true)
   }else add(mergeGeometries(rocks),new T.MeshStandardMaterial({...cement,color:0xc19885,roughness:.96}))
-  function vegetation([geo,map,alphaMap],list,isGrass){
-   const mat=new T.MeshLambertMaterial({map,alphaMap,alphaTest:isGrass?.31:.44,side:T.DoubleSide})
+  function tufts([geo,map,alphaMap],list){
+   const mat=new T.MeshLambertMaterial({map,alphaMap,alphaTest:.31,side:T.DoubleSide})
    const colors=[],v=geo.attributes.position
    for(let i=0;i<v.count;i++){
-    const t=smooth(v.getY(i),0,isGrass?.106:1.04)
-    const light=(.55+.81*t)*(isGrass?1.24:1)
-    colors.push(light,light*(isGrass?1:1.26),light*.93)
-    if(isGrass)geo.attributes.normal.setXYZ(i,0,1,0)
+    const t=smooth(v.getY(i),0,.106)
+    const light=(.55+.81*t)*1.24
+    colors.push(light,light,light*.93)
+    geo.attributes.normal.setXYZ(i,0,1,0)
    }
    geo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
    mat.vertexColors=true
-   mat.customProgramCacheKey=()=>isGrass?'park-grass':'park-shrub'
+   mat.customProgramCacheKey=()=>'park-grass'
    mat.onBeforeCompile=sh=>{
-    if(isGrass){
-     plantNormals(sh)
-     // The source is black outside the alpha mask. Compensate for coverage lost to mip filtering.
-     sh.fragmentShader=sh.fragmentShader.replace('#include <alphamap_fragment>',`
-      #include <alphamap_fragment>
-      diffuseColor.rgb=max(diffuseColor.rgb/max(diffuseColor.a,.32),vec3(.066,.082,.026));
-     `)
-    }
+    plantNormals(sh)
+    // The source is black outside the alpha mask. Compensate for coverage lost to mip filtering.
+    sh.fragmentShader=sh.fragmentShader.replace('#include <alphamap_fragment>',`
+     #include <alphamap_fragment>
+     diffuseColor.rgb=max(diffuseColor.rgb/max(diffuseColor.a,.32),vec3(.066,.082,.026));
+    `)
     sh.uniforms.windTime=windTime
     sh.vertexShader='uniform float windTime;\n'+sh.vertexShader.replace('#include <begin_vertex>',`
      #include <begin_vertex>
      vec3 anchor=instanceMatrix[3].xyz;
      float phase=windTime*1.35+dot(anchor.xz,vec2(.48,.31));
-     float bend=clamp(position.y*${isGrass?'9.':'1.'},0.,1.);
-     transformed.xz+=bend*bend*${isGrass?'.006':'.036'}*vec2(sin(phase),.46*cos(phase*1.4));
+     float bend=clamp(position.y*9.,0.,1.);
+     transformed.xz+=bend*bend*.006*vec2(sin(phase),.46*cos(phase*1.4));
     `)
    }
-   batch(geo,mat,list,!isGrass&&!!qualityLevel.detail)
+   batch(geo,mat,list,false)
   }
-  if(bushScan)vegetation(bushScan,bushes,false)
-  if(bermudaScan)vegetation(bermudaScan,blades,true)
+  if(bermudaScan)tufts(bermudaScan,blades)
  }
- buildFoliage()
- return {foliageMesh,leafMap}
 }

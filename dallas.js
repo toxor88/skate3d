@@ -59,7 +59,7 @@ function renderPost(){
  renderer.render(gradeQuad,screenCam)
 }
 // Textures, HDR probes, the skate models and the park mesh library load in dallas/assets.js.
-const {skater,shadeRecesses,parkAssets,sky,cement,road,turf,facadeMap,facadeNormal,feetA,feetB,trunkScan,leafPhoto,leafMask,fallenLeaf,fallenMask,bodyParts,stepLight,streetLight,lightFrom,carPack,palmPack,streetPack,treePack,debrisPack,roadRelief}=await loadAssets({repeat,tex,aniso,qualityLevel,scan,message})
+const {skater,shadeRecesses,parkAssets,sky,cement,road,turf,facadeMap,facadeNormal,feetA,feetB,trunkScan,fallenLeaf,fallenMask,bodyParts,stepLight,streetLight,lightFrom,carPack,palmPack,streetPack,treePack,shrubPack,debrisPack,roadRelief}=await loadAssets({repeat,tex,aniso,qualityLevel,scan,message})
 // Skate finish (liner/frame prints, per-material shaders) lives in dallas/skate-finish.js.
 const {skateFinish,kit}=createSkateFinish({canvasTexture})
 // Sun, sky, haze, skate finish and the skate shadow rig live in dallas/lighting.js.
@@ -74,15 +74,13 @@ const {roadPoint,breaks,weldModels}=createSpot({fixing,lightFrom,stepLight,paint
 // Grass tufts live in dallas/grass.js.
 const {tuftMeshes}=createGrass({canvasTexture,rand,grassLook,qualityLevel,scene})
 // ---------------------------------------------------------------- park dressing
-const [stoneScan,bushScan,bermudaScan]=await parkAssets
-let foliageMesh,litterMaterials
+const [stoneScan,bermudaScan]=await parkAssets
+let litterMaterials
 // Detailed models with distance-based detail live in dallas/lod.js.
 const lod=createLod({scene,bias:{low:.45,medium:.7,ultra:1.3,cinematic:1.8}[qualityLevel.name]??1})
 {
  // Trees, palms and planting live in dallas/trees.js.
- const __createTrees=createTrees({reseed,leafPhoto,leafMask,canvasTexture,plantNormals,windTime,sunDir,qualityLevel,canopyShade,rand,add,mergeGeometries,sun,roadPoint,palmPack,treePack,lod,scene,bermudaScan,stoneScan,bushScan,cement})
- const {leafMap}=__createTrees
- foliageMesh=__createTrees.foliageMesh
+ createTrees({reseed,plantNormals,windTime,sunDir,qualityLevel,canopyShade,rand,add,mergeGeometries,roadPoint,palmPack,treePack,shrubPack,lod,scene,bermudaScan,stoneScan,cement})
  // Street furniture and signs live in dallas/furniture.js.
  const {metalwork}=createFurniture({roadPoint,canopyShade,add,mergeGeometries,scene,canvasTexture,trunkScan,streetPack,lod})
  // Parked cars live in dallas/cars.js.
@@ -95,13 +93,13 @@ const lod=createLod({scene,bias:{low:.45,medium:.7,ultra:1.3,cinematic:1.8}[qual
  // Cigarette ends, cans and paper live in dallas/litter.js.
  litterMaterials=createLitter({roadPoint,canvasTexture,mergeGeometries,lod})
  // The far field (city ground, tree belt, skyline) lives in dallas/far-field.js.
- createFarField({add,canvasTexture,leafMap,mergeGeometries,sky,skyLookup})
+ createFarField({add,canvasTexture,treeline:treePack.materials.treeline.map,mergeGeometries,sky,skyLookup})
 }
 
 // The surrounding streets and buildings live in dallas/neighbourhood.js.
 createNeighbourhood({scene,cement,lightFrom,streetLight,streetPack,lod})
 for(const model of weldModels)lod.place(model.model,model.matrix,{limits:[5,15]})
-lod.build({...carPack.materials,...palmPack.materials,...streetPack.materials,...treePack.materials,...debrisPack.materials,...litterMaterials,weld:fixing},{noShadow:['glass','gravel','weed','weld','litter']})
+lod.build({...carPack.materials,...palmPack.materials,...streetPack.materials,...treePack.materials,...shrubPack.materials,...debrisPack.materials,...litterMaterials,weld:fixing},{noShadow:['glass','gravel','weed','weld','litter']})
 
 // Static batching, the flock, motes and landing dust live in dallas/batching.js.
 const {updateFlock,dust}=createBatching({scene,railSteel,mergeGeometries,add,available,ssrEnabled,hdrOK,qualityLevel,renderer,sunDir,windTime})
@@ -799,13 +797,14 @@ const fpsTarget=Number(params.get('fps')??60),frameGap=fpsTarget>0&&!params.has(
 // ?profile: measures on this machine what each part of the frame costs. Runs uncapped,
 // switches one part off at a time for 3 s (1 s settle + 2 s measured) and lists the frame times.
 const profile=params.has('profile')&&{i:-1,start:0,mark:0,frames:0,rows:[]}
+const leafMeshes=lod.meshes.filter(m=>/leaf$/.test(m.name))
 const tests=[
  ['Alap (minden bekapcsolva)',()=>{},()=>{}],
  ['Nap-árnyék frissítése nélkül',()=>{sun.shadow.autoUpdate=false},()=>{sun.shadow.autoUpdate=true}],
  ['Utómunka nélkül (AO, bloom, színhangolás)',()=>{postMode='none'},()=>{postMode='full'}],
  ['Bloom és színhangolás nélkül (csak AO)',()=>{postMode='ao'},()=>{postMode='full'}],
  ['Fűcsomók nélkül',()=>{for(const m of tuftMeshes)m.visible=false},()=>{for(const m of tuftMeshes)m.visible=true}],
- ['Lomb nélkül',()=>{foliageMesh.visible=false},()=>{foliageMesh.visible=true}],
+ ['Lomb nélkül (fák, pálmák, bokrok)',()=>{for(const m of leafMeshes)m.visible=false},()=>{for(const m of leafMeshes)m.visible=true}],
  ...(roadRelief?[['Aszfalt-parallax nélkül',()=>{parallax.value=false},()=>{parallax.value=true}]]:[]),
  ['Fele ennyi képpont',()=>{renderer.setPixelRatio(renderer.getPixelRatio()*.7071)},()=>resize()]
 ]
