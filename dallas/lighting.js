@@ -79,16 +79,11 @@ export function createLighting({scene,renderer,qualityLevel,params,camA,camB,sky
   fogFactor*=.8-.45*smoothstep(5.,85.,cameraPosition.y+vFogRay.y);
   gl_FragColor.rgb=mix(gl_FragColor.rgb,hazeColor(vFogRay),fogFactor);
  #endif`
- {
-  const dome=new T.Mesh(new T.SphereGeometry(1,48,24),new T.ShaderMaterial({
-   uniforms:{map:{value:sky},skyLookup:{value:skyLookup},cloudTime:windTime,sunVeil},
-   vertexShader:'varying vec3 dir;void main(){dir=position;gl_Position=(projectionMatrix*vec4(mat3(viewMatrix)*position,1.)).xyww;}',
-   fragmentShader:`
-    uniform sampler2D map;uniform mat3 skyLookup;uniform float cloudTime,sunVeil;varying vec3 dir;
-    #include <common>
+ // The sky without the disc of the sun, shared by the dome and the puddles.
+ const skyLook={uniforms:{map:{value:sky},skyLookup:{value:skyLookup},cloudTime:windTime},glsl:`
+    uniform sampler2D map;uniform mat3 skyLookup;uniform float cloudTime;
     ${HAZE}
-    void main(){
-     vec3 d=normalize(dir);
+    vec3 skyColor(vec3 d){
      // Carry the photographed clouds along with the wind, leaving the horizon and solar disc
      // fixed. Two copies half a cycle apart: each jumps back while it is invisible.
      float drift=smoothstep(.12,.48,d.y)*smoothstep(.06,.32,length(d-sunset));
@@ -96,9 +91,21 @@ export function createLighting({scene,renderer,qualityLevel,params,camA,camB,sky
      vec3 wind=drift*(d.y+.25)*vec3(.03,0.,.08);
      vec3 radiance=mix(texture2D(map,equirectUv(skyLookup*normalize(d-wind*(other-.5)))).rgb,
       texture2D(map,equirectUv(skyLookup*normalize(d-wind*(cycle-.5)))).rgb,1.-abs(cycle*2.-1.));
+     return mix(hazeColor(d),radiance*mix(${glsl(day.skyGain[0])},${glsl(day.skyGain[1])},smoothstep(.06,.32,d.y)),smoothstep(-.015,.12,d.y));
+    }`}
+ {
+  const dome=new T.Mesh(new T.SphereGeometry(1,48,24),new T.ShaderMaterial({
+   uniforms:{...skyLook.uniforms,sunVeil},
+   vertexShader:'varying vec3 dir;void main(){dir=position;gl_Position=(projectionMatrix*vec4(mat3(viewMatrix)*position,1.)).xyww;}',
+   fragmentShader:`
+    uniform float sunVeil;varying vec3 dir;
+    #include <common>
+    ${skyLook.glsl}
+    void main(){
+     vec3 d=normalize(dir);
+     vec3 col=skyColor(d);
      float angle=length(d-sunset);
      float disc=1.-smoothstep(.005,.0075,angle);
-     vec3 col=mix(hazeColor(d),radiance*mix(${glsl(day.skyGain[0])},${glsl(day.skyGain[1])},smoothstep(.06,.32,d.y)),smoothstep(-.015,.12,d.y));
      col+=sunVeil*${glsl(day.discColor.map(k=>k*day.disc))}*(.00024/(.00017+angle*angle)+disc*12.);
      gl_FragColor=vec4(col,1.);
      #include <tonemapping_fragment>
@@ -170,5 +177,5 @@ export function createLighting({scene,renderer,qualityLevel,params,camA,camB,sky
  }
 
  // end skate shadow rig
- return {sunDir,skyLookup,windTime,sunVeil,clouds,lamps,sun,skateMapSize,detail,followShadow,isolateSkates}
+ return {sunDir,skyLookup,skyLook,windTime,sunVeil,clouds,lamps,sun,skateMapSize,detail,followShadow,isolateSkates}
 }

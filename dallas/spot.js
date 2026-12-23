@@ -9,7 +9,7 @@ const {sin,cos,PI,max,min,abs,sqrt,atan}=Math
  * The staircase, retaining walls, fence, street on top, kerb leaves and the rest of the
  * spot geometry, built from the plan curve in path.js and added to the scene.
  */
-export function createSpot({fixing,lightFrom,stepLight,paint,add,cement,hardWear,worldUV,concrete,railSteel,scene,fence,walk,streetDetails,facadeMap,facadeNormal,asphalt,canvasTexture,mergeGeometries,grass,fallenLeaf,fallenMask}){
+export function createSpot({fixing,lightFrom,stepLight,paint,add,cement,hardWear,worldUV,concrete,railSteel,scene,fence,walk,streetDetails,facadeMap,facadeNormal,asphalt,canvasTexture,mergeGeometries,grass,fallenLeaf,fallenMask,soak}){
  let roadPoint            // (along, across) on the top street -> world [x,z]; set while the street is built
  // Broken concrete edges and welds (dallas/wear.js). Only the visible meshes are chipped; the
  // rideable surface in path.js keeps its straight edges.
@@ -184,6 +184,7 @@ export function createSpot({fixing,lightFrom,stepLight,paint,add,cement,hardWear
     roughnessFactor=clamp(roughnessFactor-.51*polish+.14*groove,.26,1.);
    `)
   }
+  soak(cap)
   add(geo,cap)
  }
 

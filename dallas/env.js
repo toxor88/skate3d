@@ -9,7 +9,7 @@ const {max,min}=Math
  * texture helpers. Creating it touches the DOM (canvas, header controls) and
  * patches Three's shadow shader once.
  */
-export function createEnv(params){
+export function createEnv(params,wet){
  const qualityLevel=quality(params)
  // Retain the last presented frame between capped animation callbacks.
  const renderer=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true})
@@ -152,7 +152,8 @@ export function createEnv(params){
   renderer.shadowMap.type=type
  }
  // Soft shadows are the default wherever the full post-processing runs (High and up).
- setLighting(params.get('ssr')==='1',params.has('pcss')?params.get('pcss')==='1':available)
+ // Puddles need the reflections of the camera pass, so SSR is on after rain.
+ setLighting(params.has('ssr')?params.get('ssr')==='1':wet,params.has('pcss')?params.get('pcss')==='1':available)
  document.querySelector('header').append(lighting)
  const hdr=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false})
  const bloom=new UnrealBloomPass(new T.Vector2(1,1),.145,.55,1.24)

@@ -210,16 +210,18 @@ export function makeCameraPass(renderer,scene,camera,{samples=2,ao=16}={}){
    vec2 projectView(vec3 p){
     return .5-.5*(p.xy/p.z/vec2(inverseProjection[0][0],inverseProjection[1][1])+jitter);
    }
-   vec3 reflectionHit(vec3 base,vec3 p,vec3 n,float rough){
+   // Colour of what the ray meets on the screen, and how far to trust it.
+   // Water looks further and accepts thicker things: whole trees, not only the boot above the rail.
+   vec4 trace(vec3 p,vec3 n,float rough,bool water){
     vec3 incoming=normalize(p);
     vec3 ray=reflect(incoming,n);
     float pixel=-2.*p.z*inverseProjection[1][1]/size.y;
     vec3 origin=p+n*max(.002,pixel*.65);
-    float start=max(.006,pixel*1.6),prev=0.;
+    float start=max(water?.04:.006,pixel*1.6),prev=0.,reach=water?110.:35.;
     for(int i=0;i<32;i++){
      float t=start*exp2(float(i)*.359);
      vec3 q=origin+ray*t;
-     if(t>35.||q.z>-.04)break;
+     if(t>reach||q.z>-.04)break;
      vec2 uv=projectView(q);
      if(any(greaterThan(abs(uv-.5),vec2(.499))))break;
      float gap=fetchView(uv).z-q.z;
@@ -234,7 +236,7 @@ export function makeCameraPass(renderer,scene,camera,{samples=2,ao=16}={}){
       q=origin+ray*high;
       uv=projectView(q);
       float error=fetchView(uv).z-q.z;
-      float thickness=min(.23,.012+pixel*2.+high*.018);
+      float thickness=water?.05+pixel*2.+high*.09:min(.23,.012+pixel*2.+high*.018);
       if(error>thickness||high<start*.85||length((uv-coord)*size)<1.4)break;
       vec2 spread=vec2(1.,1.)/size*min(5.,rough*rough*high/max(pixel,.0001)*.25);
       vec3 hit=textureLod(colorImage,uv,0.).rgb*2.;
@@ -243,14 +245,31 @@ export function makeCameraPass(renderer,scene,camera,{samples=2,ao=16}={}){
       hit+=textureLod(colorImage,uv+spread,0.).rgb+textureLod(colorImage,uv-spread,0.).rgb;
       float fade=1.-smoothstep(.42,.5,max(abs(uv.x-.5),abs(uv.y-.5)));
       fade*=1.-smoothstep(.22,.62,rough);
-      fade*=1.-smoothstep(15.,35.,high);
+      fade*=1.-smoothstep(reach*.42857143,reach,high);
       fade*=1.-smoothstep(.5,1.,error/thickness);
-      return mix(base,min(hit/6.,vec3(3.)),fade*(.38+.3*pow(1.-clamp(-dot(incoming,n),0.,1.),5.)));
+      return vec4(min(hit/6.,vec3(3.)),fade);
      }
      prev=t;
     }
-    return base;
+    return vec4(0.);
    }
+   vec3 reflectionHit(vec3 base,vec3 p,vec3 n,float rough){
+    vec4 hit=trace(p,n,rough,false);
+    return mix(base,hit.rgb,hit.a*(.38+.3*pow(1.-clamp(-dot(normalize(p),n),0.,1.),5.)));
+   }
+   // Added by standing water, also to the neighbours that bound the history.
+   vec3 mirrored=vec3(0.);
+   #ifdef WATER
+    /*sky*/
+    uniform mat4 viewToWorld;
+    vec3 waterMirror(vec3 p,float amount){
+     vec3 up=vec3(viewToWorld[0].y,viewToWorld[1].y,viewToWorld[2].y),eye=normalize(p);
+     float steep=clamp(-dot(eye,up),0.,1.),m=1.-steep;
+     vec4 hit=trace(p,up,.05,true);
+     vec3 sky=skyColor(normalize(mat3(viewToWorld)*reflect(eye,up)));
+     return mix(sky,hit.rgb,hit.a)*(.02+.98*m*m*m*m*m)*amount*(1.-smoothstep(55.,90.,-p.z));
+    }
+   #endif
    // Alpha stores positive view depth in metres. Reject off-screen and
    // newly exposed surfaces before blending, including at the frame border.
    vec3 resolveHistory(vec3 rgb,vec3 p,float attenuation,vec3 indirect){
@@ -268,7 +287,7 @@ export function makeCameraPass(renderer,scene,camera,{samples=2,ao=16}={}){
     vec3 lo=rgb,hi=rgb;
     for(int k=0;k<4;k++){
      vec2 offset=(k<2?vec2(1.,0.):vec2(0.,1.))*(k%2==0?1.:-1.);
-     vec3 c=texture2D(colorImage,coord+offset/size).rgb*attenuation+indirect;
+     vec3 c=(texture2D(colorImage,coord+offset/size).rgb+mirrored)*attenuation+indirect;
      lo=min(lo,c);hi=max(hi,c);
     }
     vec3 clipped=clamp(last.rgb,lo,hi);
@@ -321,6 +340,12 @@ export function makeCameraPass(renderer,scene,camera,{samples=2,ao=16}={}){
     if(ssr&&surface.a<-.04&&surface.a>-.62&&normalLength2>1.e-20&&-p.z<90.){
      rgb=reflectionHit(rgb,p,n,-surface.a);
     }
+    #ifdef WATER
+     if(ssr&&surface.a<-1.&&-p.z<90.){
+      mirrored=waterMirror(p,min(1.,(-1.-surface.a)/.95));
+      rgb+=mirrored;
+     }
+    #endif
     rgb=rgb*occlusion*vignette+indirect;
     if(reuse)rgb=resolveHistory(rgb,p,occlusion*vignette,indirect);
     // Keep invalid/overflowed source pixels out of the half-float bloom chain.
@@ -365,6 +390,7 @@ export function makeCameraPass(renderer,scene,camera,{samples=2,ao=16}={}){
   }
   u.bounce.value=!!fx?.gi
   u.ssr.value=!!fx?.ssr
+  if(u.viewToWorld){camera.updateWorldMatrix(true,false);u.viewToWorld.value.copy(camera.matrixWorld)}
   u.reuse.value=temporal&&valid&&!fx.cut
   u.lastImage.value=history
   projection.copy(camera.projectionMatrix)
@@ -408,6 +434,14 @@ export function makeCameraPass(renderer,scene,camera,{samples=2,ao=16}={}){
   renderer.setRenderTarget(null)
  }
  pass.depth=target.depthTexture
+ // Lets puddles mirror the sky. glsl declares skyColor(vec3 direction). Call before the first frame.
+ pass.water=({glsl,uniforms})=>{
+  const m=quad.material
+  Object.assign(m.uniforms,uniforms,{viewToWorld:{value:new T.Matrix4()}})
+  m.defines.WATER=1
+  m.fragmentShader=m.fragmentShader.replace('/*sky*/',()=>'#include <common>\n'+glsl)
+  m.needsUpdate=true
+ }
  return pass
 }
 

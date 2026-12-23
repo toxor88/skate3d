@@ -7,6 +7,7 @@ import {camNames,createFeel,createAimCamera} from './dallas/camera.js'
 import {createSkateFinish} from './dallas/skate-finish.js'
 import {createEnv} from './dallas/env.js'
 import {loadAssets} from './dallas/assets.js'
+import {createWet} from './dallas/wet.js'
 import {createDaytime} from './dallas/daytime.js'
 import {createLighting} from './dallas/lighting.js'
 import {createParkMaterials} from './dallas/park-materials.js'
@@ -39,8 +40,10 @@ import {ARC0,ARC1,B0,H,LA,LAND,LAWN,LB,NA,NB,NP,PDS,PS0,PS1,PX,PZ,RAIL,RE,RISE,R
 const {sin,cos,PI,max,min,abs,sqrt,atan}=Math
 const params=new URLSearchParams(location.search)
 // ---------------------------------------------------------------- renderer
+// Dry or after rain (?wet=1): dallas/wet.js.
+const wet=createWet(params)
 // Renderer, scene, post targets, lighting toggles and texture helpers live in dallas/env.js.
-const {qualityLevel,renderer,scene,camA,message,post,hdrOK,effects,available,setEffects,lighting,ssrEnabled,toggle,pcssBox,setLighting,hdr,bloom,bright,gradeQuad,screenCam,tex,aniso,repeat,canvasTexture,scan,camB,bufferSize,internalSize}=createEnv(params)
+const {qualityLevel,renderer,scene,camA,message,post,hdrOK,effects,available,setEffects,lighting,ssrEnabled,toggle,pcssBox,setLighting,hdr,bloom,bright,gradeQuad,screenCam,tex,aniso,repeat,canvasTexture,scan,camB,bufferSize,internalSize}=createEnv(params,wet.on)
 let postMode=['ao','none'].includes(params.get('post'))?params.get('post'):'full'
 function renderPost(){
  if(!post||postMode==='none')return renderer.render(scene,camA)
@@ -68,7 +71,7 @@ const {skater,shadeRecesses,parkAssets,sky,cement,road,turf,facadeMap,facadeNorm
 // Skate finish (liner/frame prints, per-material shaders) lives in dallas/skate-finish.js.
 const {skateFinish,kit}=createSkateFinish({canvasTexture})
 // Sun, sky, haze, skate finish and the skate shadow rig live in dallas/lighting.js.
-const {sunDir,skyLookup,windTime,sunVeil,clouds,lamps,sun,skateMapSize,detail,followShadow,isolateSkates}=createLighting({scene,renderer,qualityLevel,params,camA,camB,sky,feetA,feetB,kit,skateFinish,shadeRecesses,facadeMap,facadeNormal,repeat,day})
+const {sunDir,skyLookup,skyLook,windTime,sunVeil,clouds,lamps,sun,skateMapSize,detail,followShadow,isolateSkates}=createLighting({scene,renderer,qualityLevel,params,camA,camB,sky,feetA,feetB,kit,skateFinish,shadeRecesses,facadeMap,facadeNormal,repeat,day})
 // Light shafts in the haze (dallas/shafts.js), High and up; ?shafts=0 and ?clouds=0 switch the effects off.
 const shafts=available&&day.shafts&&params.get('shafts')!=='0'?createShafts({renderer,sun,sunDir,quality:qualityLevel.name,color:day.shafts,depth:post.depth}):null
 // ---------------------------------------------------------------- materials
@@ -76,8 +79,14 @@ const shafts=available&&day.shafts&&params.get('shafts')!=='0'?createShafts({ren
 const parallax={value:params.get('pom')!=='0'}
 // Park materials, their looks and the geometry helpers live in dallas/park-materials.js.
 const {reseed,rand,concrete,walk,grass,asphalt,canopyShade,plantNormals,grassLook,hardWear,paint,fence,fixing,railSteel,updateRailContact,mergeGeometries,add,worldUV,boxGeo,streetDetails}=createParkMaterials({scene,aniso,qualityLevel,canvasTexture,cement,road,turf,stepLight,lightFrom,wearField,railFinish,windTime,sun,repeat,ssrEnabled,roadRelief,parallax})
+if(wet.on){
+ post?.water?.(skyLook)
+ for(const material of [concrete,walk,asphalt,paint])wet.soak(material,{kind:'ground',mirror:ssrEnabled})
+ for(const material of [fence,fixing])wet.soak(material,{kind:'metal',mirror:ssrEnabled})
+ wet.soak(grass,{kind:'grass',mirror:ssrEnabled})
+}
 // The staircase, walls, fence and the street on top are built in dallas/spot.js.
-const {roadPoint,breaks,weldModels}=createSpot({fixing,lightFrom,stepLight,paint,add,cement,hardWear,worldUV,concrete,railSteel,scene,fence,walk,streetDetails,facadeMap,facadeNormal,asphalt,canvasTexture,mergeGeometries,grass,fallenLeaf,fallenMask})
+const {roadPoint,breaks,weldModels}=createSpot({fixing,lightFrom,stepLight,paint,add,cement,hardWear,worldUV,concrete,railSteel,scene,fence,walk,streetDetails,facadeMap,facadeNormal,asphalt,canvasTexture,mergeGeometries,grass,fallenLeaf,fallenMask,soak:cap=>wet.soak(cap,{kind:'ground',mirror:ssrEnabled})})
 // Grass tufts live in dallas/grass.js.
 const {tuftMeshes}=createGrass({canvasTexture,rand,grassLook,qualityLevel,scene})
 // ---------------------------------------------------------------- park dressing
