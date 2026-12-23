@@ -16,6 +16,7 @@ import {createFurniture} from './dallas/furniture.js'
 import {createCars} from './dallas/cars.js'
 import {createLod} from './dallas/lod.js'
 import {createDebris} from './dallas/debris.js'
+import {createDecals} from './dallas/decals.js'
 import {warmUp} from './dallas/warm-up.js'
 import {createFarField} from './dallas/far-field.js'
 import {createNeighbourhood} from './dallas/neighbourhood.js'
@@ -80,11 +81,14 @@ const lod=createLod({scene,bias:{low:.45,medium:.7,ultra:1.3,cinematic:1.8}[qual
  const {leafMap}=__createTrees
  foliageMesh=__createTrees.foliageMesh
  // Street furniture and signs live in dallas/furniture.js.
- createFurniture({roadPoint,canopyShade,add,mergeGeometries,scene,canvasTexture,trunkScan,streetPack,lod})
+ const {metalwork}=createFurniture({roadPoint,canopyShade,add,mergeGeometries,scene,canvasTexture,trunkScan,streetPack,lod})
  // Parked cars live in dallas/cars.js.
  createCars({roadPoint,mergeGeometries,add,boxGeo,asphalt,carPack,lod,canvasTexture})
  // Gravel and weeds live in dallas/debris.js.
  createDebris({roadPoint,breaks,debrisPack,lod,windTime,sunDir})
+ // Gum, spills and stickers live in dallas/decals.js.
+ const marks=createDecals({roadPoint,canvasTexture,metalwork,lod,scene})
+ console.log('Decals: '+marks.stickers+' stickers, '+marks.triangles+' triangles')
  // The far field (city ground, tree belt, skyline) lives in dallas/far-field.js.
  createFarField({add,canvasTexture,leafMap,mergeGeometries,sky,skyLookup})
 }

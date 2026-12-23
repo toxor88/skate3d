@@ -8,6 +8,8 @@ const {sin,cos,PI,max,min,abs,sqrt,atan}=Math
  * utility poles from the model pack, the painted park entrance sign and the traffic signs.
  */
 export function createFurniture({roadPoint,canopyShade,add,mergeGeometries,scene,canvasTexture,trunkScan,streetPack,lod}){
+ /** Meshes that decals.js puts stickers on. */
+ const metalwork=[]
  // Street furniture, merged per material: lamps along the street, globe lamps in the park.
  // The heads only glow (bloom picks them up); no real lights, the sun does the lighting.
  {
@@ -29,7 +31,7 @@ export function createFurniture({roadPoint,canopyShade,add,mergeGeometries,scene
    glow.push(new T.SphereGeometry(.21,14,10).translate(x,y+3.42,z))
   }
   for(const [s,n] of [[SB+2.2,5.6],[SB+2.2,-5.6],[SB+11,6.5],[SB+11,-6.5],[SB+21,8],[SB+21,-8]])globeLamp(s,n)
-  add(mergeGeometries(dark),new T.MeshStandardMaterial({color:0x1d2326,metalness:.6,roughness:.45}))
+  metalwork.push(add(mergeGeometries(dark),new T.MeshStandardMaterial({color:0x1d2326,metalness:.6,roughness:.45})))
   add(mergeGeometries(glow),new T.MeshBasicMaterial({color:new T.Color(2.6,1.9,1.15)}),false)
  }
  // Scanned street furniture from the model pack (one shared material, see lod.js).
@@ -86,9 +88,10 @@ export function createFurniture({roadPoint,canopyShade,add,mergeGeometries,scene
   g.position.set(x,H,z);g.rotation.y=-phi(ps)
   build(g);scene.add(g)
   g.traverse(m=>{if(m.isMesh)m.castShadow=m.receiveShadow=true})
+  return g
  }
  const part=(g,geo,mat,x,y,z)=>{const m=new T.Mesh(geo,mat);m.position.set(x,y,z);g.add(m);return m}
- place(-2,-3.4,g=>{
+ const oldLamp=place(-2,-3.4,g=>{
   part(g,new T.CylinderGeometry(.07,.1,7.5,10),pole,0,3.75,0)
   part(g,new T.CylinderGeometry(.045,.045,2.2,8),pole,.9,7.3,0).rotation.z=PI/2-.15
   part(g,new T.BoxGeometry(.6,.12,.28),new T.MeshStandardMaterial({color:0x303438,roughness:.5}),1.95,7.4,0)
@@ -173,9 +176,8 @@ export function createFurniture({roadPoint,canopyShade,add,mergeGeometries,scene
    for(const side of [0,PI])plates.push(plate(.92,.176,NAME,.012).translate(0,3.1,.002).rotateY(side).translate(0,0,-.06).applyMatrix4(m))
   }
   const film=new T.MeshStandardMaterial({map:faces,roughness:.42,metalness:.1,emissive:0xffffff,emissiveMap:faces,emissiveIntensity:.035})
-  add(mergeGeometries(plates),film)
-  add(mergeGeometries(posts),new T.MeshStandardMaterial({map:faces,roughness:.5,metalness:.55}))
+  metalwork.push(add(mergeGeometries(plates),film),add(mergeGeometries(posts),new T.MeshStandardMaterial({map:faces,roughness:.5,metalness:.55})))
  }
- // parked cars beyond the park lawn
- return {}
+ metalwork.push(oldLamp.children[0])
+ return {metalwork}
 }
