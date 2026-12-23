@@ -14,6 +14,7 @@ import {createGrass} from './dallas/grass.js'
 import {createTrees} from './dallas/trees.js'
 import {createFurniture} from './dallas/furniture.js'
 import {createCars} from './dallas/cars.js'
+import {createShafts} from './dallas/shafts.js'
 import {createLod} from './dallas/lod.js'
 import {createDebris} from './dallas/debris.js'
 import {createDecals} from './dallas/decals.js'
@@ -54,6 +55,7 @@ function renderPost(){
  effects.rider.set(S.x,S.y+.14,S.z)
  post(hdr,internalSize,effects)
  effects.cut=false
+ shafts?.render(hdr,camA,sunVeil.value)
  bloom.render(renderer,null,hdr,0,false)
  renderer.setRenderTarget(null)
  renderer.render(gradeQuad,screenCam)
@@ -63,7 +65,9 @@ const {skater,shadeRecesses,parkAssets,sky,cement,road,turf,facadeMap,facadeNorm
 // Skate finish (liner/frame prints, per-material shaders) lives in dallas/skate-finish.js.
 const {skateFinish,kit}=createSkateFinish({canvasTexture})
 // Sun, sky, haze, skate finish and the skate shadow rig live in dallas/lighting.js.
-const {sunDir,skyLookup,windTime,sun,skateMapSize,detail,followShadow,isolateSkates}=createLighting({scene,renderer,qualityLevel,params,camA,camB,sky,feetA,feetB,kit,skateFinish,shadeRecesses,facadeMap,facadeNormal,repeat})
+const {sunDir,skyLookup,windTime,sunVeil,clouds,sun,skateMapSize,detail,followShadow,isolateSkates}=createLighting({scene,renderer,qualityLevel,params,camA,camB,sky,feetA,feetB,kit,skateFinish,shadeRecesses,facadeMap,facadeNormal,repeat})
+// Light shafts in the haze (dallas/shafts.js), High and up; ?shafts=0 and ?clouds=0 switch the effects off.
+const shafts=available&&params.get('shafts')!=='0'?createShafts({renderer,sun,sunDir,quality:qualityLevel.name,depth:post.depth}):null
 // ---------------------------------------------------------------- materials
 // Parallax depth of the asphalt (dallas/parallax.js); ?pom=0 switches it off for comparison.
 const parallax={value:params.get('pom')!=='0'}
@@ -808,6 +812,8 @@ const tests=[
  ['Lomb nélkül (fák, pálmák, bokrok)',()=>{for(const m of leafMeshes)m.visible=false},()=>{for(const m of leafMeshes)m.visible=true}],
  ...(buildingMesh?[['Épületrészletek nélkül',()=>{buildingMesh.visible=false},()=>{buildingMesh.visible=true}]]:[]),
  ...(roadRelief?[['Aszfalt-parallax nélkül',()=>{parallax.value=false},()=>{parallax.value=true}]]:[]),
+ ...(shafts?[['Fénysugarak nélkül',()=>{shafts.enabled=false},()=>{shafts.enabled=true}]]:[]),
+ ...(clouds.wind[1]?[['Felhőárnyék nélkül',()=>{clouds.wind[1]=0},()=>{clouds.wind[1]=.5}]]:[]),
  ['Fele ennyi képpont',()=>{renderer.setPixelRatio(renderer.getPixelRatio()*.7071)},()=>resize()]
 ]
 if(available){
@@ -904,6 +910,7 @@ renderer.setAnimationLoop(()=>{
  if(compare){
   for(const m of tuftMeshes)m.visible=true
   lod.update(camA.position,camB.position)
+  sunVeil.value=clouds.update(camA.position,sun.shadow.matrix)
   renderer.setScissor(0,0,w,h)
   renderer.setScissorTest(true)
   renderer.clear()
@@ -922,6 +929,7 @@ renderer.setAnimationLoop(()=>{
   viewCamera(camA,version,paused?0:dt)
   if(fixedView){camA.position.fromArray(fixedView);camA.lookAt(...fixedView.slice(3))}
   lod.update(camA.position)
+  sunVeil.value=clouds.update(camA.position,sun.shadow.matrix)
   riderA.visible=version==='orig';riderB.visible=!riderA.visible
   if(!profile)for(const m of tuftMeshes)m.visible=m.boundingSphere.distanceToPoint(camA.position)<qualityLevel.range
   renderer.setViewport(0,0,w,h)

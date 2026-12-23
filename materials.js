@@ -341,7 +341,7 @@ export function makeCameraPass(renderer,scene,camera,{samples=2,ao=16}={}){
  quad.frustumCulled=false
  const screen=new T.OrthographicCamera(-1,1,1,-1,0,1)
  // output: optional HDR target for further passes (no tone mapping is applied then)
- return (output=null,renderSize=null,fx=null)=>{
+ const pass=(output=null,renderSize=null,fx=null)=>{
   if(renderSize)size.copy(renderSize)
   else if(output)size.set(output.width,output.height)
   else renderer.getDrawingBufferSize(size)
@@ -407,6 +407,8 @@ export function makeCameraPass(renderer,scene,camera,{samples=2,ao=16}={}){
   valid=temporal
   renderer.setRenderTarget(null)
  }
+ pass.depth=target.depthTexture
+ return pass
 }
 
 // Seeded marks stay in place across frames, camera moves and page reloads.
