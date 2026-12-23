@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {getAbrasion} from '../materials.js'
 import {streetAngle,streetX,streetZ} from './path.js'
+import {addParallax,parallaxProfile} from './parallax.js'
 
 const {sin,cos,PI,max,min,abs,sqrt}=Math
 
@@ -9,7 +10,7 @@ const {sin,cos,PI,max,min,abs,sqrt}=Math
  * their world-space looks, the seeded random generator the painted strips share, and the
  * small geometry helpers used to build and merge the park meshes.
  */
-export function createParkMaterials({scene,aniso,qualityLevel,canvasTexture,cement,road,turf,stepLight,lightFrom,wearField,railFinish,windTime,sun,repeat,ssrEnabled}){
+export function createParkMaterials({scene,aniso,qualityLevel,canvasTexture,cement,road,turf,stepLight,lightFrom,wearField,railFinish,windTime,sun,repeat,ssrEnabled,roadRelief,parallax}){
  let seed=-1222723705 // independent starting point for the painted strips and tufts
  const rand=()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}
  const paintMap=canvasTexture(512,512,(g,w,h)=>{
@@ -141,6 +142,11 @@ export function createParkMaterials({scene,aniso,qualityLevel,canvasTexture,ceme
      diffuseColor.rgb*=1.+${stain.toFixed(3)}*(stainN-.62);`)
     .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
      roughnessFactor=clamp(roughnessFactor-.29*scuff+.12*split-.13*repair-${gloss.toFixed(3)}*smoothstep(.42,.75,sn(vWp.xz*.22+3.)*.7+sn(vWp.xz*1.3)*.3),.25,1.);`)
+  }
+  const profile=parallaxProfile(qualityLevel.name)
+  if(mat===asphalt&&roadRelief&&profile){
+   const look=mat.onBeforeCompile
+   mat.onBeforeCompile=sh=>{look(sh);addParallax(sh,{relief:roadRelief,metres:3.3,enabled:parallax,profile})}
   }
   mat.customProgramCacheKey=()=>'surface'+stain+'/'+gloss
  }

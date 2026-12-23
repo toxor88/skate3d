@@ -36,7 +36,8 @@ HUD and the main loop. Everything else lives in `dallas/`, one concern per file:
   `decals.js` (gum, spills, survey paint, tags, stickers: one mesh, one texture; stickers are ray-projected),
   `litter.js` (cigarette ends, cans, paper), `furniture.js`, `cars.js`, `far-field.js`, `neighbourhood.js`
 - Rendering: `env.js` (renderer, scene, post targets, SSR/PCSS toggles), `assets.js` (all loading),
-  `lighting.js` (sun, sky, haze, skate shadow rig), `park-materials.js`, `skate-finish.js`, `batching.js`
+  `lighting.js` (sun, sky, haze, skate shadow rig), `park-materials.js`, `parallax.js` (depth of the asphalt, High and up,
+  `?pom=0` switches it off), `skate-finish.js`, `batching.js`
 - Models: `models.js` (loads the GLB packs in `assets/models/`), `lod.js` (distance-based detail; one
   `BatchedMesh` per material). A module calls `lod.place(model,matrix,{limits,color})`; `dallas.js` builds
   the batches once and updates the levels every frame

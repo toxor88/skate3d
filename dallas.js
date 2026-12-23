@@ -59,14 +59,16 @@ function renderPost(){
  renderer.render(gradeQuad,screenCam)
 }
 // Textures, HDR probes, the skate models and the park mesh library load in dallas/assets.js.
-const {skater,shadeRecesses,parkAssets,sky,cement,road,turf,facadeMap,facadeNormal,feetA,feetB,trunkScan,leafPhoto,leafMask,fallenLeaf,fallenMask,bodyParts,stepLight,streetLight,lightFrom,carPack,palmPack,streetPack,treePack,debrisPack}=await loadAssets({tex,aniso,qualityLevel,scan,message})
+const {skater,shadeRecesses,parkAssets,sky,cement,road,turf,facadeMap,facadeNormal,feetA,feetB,trunkScan,leafPhoto,leafMask,fallenLeaf,fallenMask,bodyParts,stepLight,streetLight,lightFrom,carPack,palmPack,streetPack,treePack,debrisPack,roadRelief}=await loadAssets({repeat,tex,aniso,qualityLevel,scan,message})
 // Skate finish (liner/frame prints, per-material shaders) lives in dallas/skate-finish.js.
 const {skateFinish,kit}=createSkateFinish({canvasTexture})
 // Sun, sky, haze, skate finish and the skate shadow rig live in dallas/lighting.js.
 const {sunDir,skyLookup,windTime,sun,skateMapSize,detail,followShadow,isolateSkates}=createLighting({scene,renderer,qualityLevel,params,camA,camB,sky,feetA,feetB,kit,skateFinish,shadeRecesses,facadeMap,facadeNormal,repeat})
 // ---------------------------------------------------------------- materials
+// Parallax depth of the asphalt (dallas/parallax.js); ?pom=0 switches it off for comparison.
+const parallax={value:params.get('pom')!=='0'}
 // Park materials, their looks and the geometry helpers live in dallas/park-materials.js.
-const {reseed,rand,concrete,walk,grass,asphalt,canopyShade,plantNormals,grassLook,hardWear,paint,fence,fixing,railSteel,updateRailContact,mergeGeometries,add,worldUV,boxGeo,streetDetails}=createParkMaterials({scene,aniso,qualityLevel,canvasTexture,cement,road,turf,stepLight,lightFrom,wearField,railFinish,windTime,sun,repeat,ssrEnabled})
+const {reseed,rand,concrete,walk,grass,asphalt,canopyShade,plantNormals,grassLook,hardWear,paint,fence,fixing,railSteel,updateRailContact,mergeGeometries,add,worldUV,boxGeo,streetDetails}=createParkMaterials({scene,aniso,qualityLevel,canvasTexture,cement,road,turf,stepLight,lightFrom,wearField,railFinish,windTime,sun,repeat,ssrEnabled,roadRelief,parallax})
 // The staircase, walls, fence and the street on top are built in dallas/spot.js.
 const {roadPoint,breaks,weldModels}=createSpot({fixing,lightFrom,stepLight,paint,add,cement,hardWear,worldUV,concrete,railSteel,scene,fence,walk,streetDetails,facadeMap,facadeNormal,asphalt,canvasTexture,mergeGeometries,grass,fallenLeaf,fallenMask})
 // Grass tufts live in dallas/grass.js.
@@ -804,6 +806,7 @@ const tests=[
  ['Bloom és színhangolás nélkül (csak AO)',()=>{postMode='ao'},()=>{postMode='full'}],
  ['Fűcsomók nélkül',()=>{for(const m of tuftMeshes)m.visible=false},()=>{for(const m of tuftMeshes)m.visible=true}],
  ['Lomb nélkül',()=>{foliageMesh.visible=false},()=>{foliageMesh.visible=true}],
+ ...(roadRelief?[['Aszfalt-parallax nélkül',()=>{parallax.value=false},()=>{parallax.value=true}]]:[]),
  ['Fele ennyi képpont',()=>{renderer.setPixelRatio(renderer.getPixelRatio()*.7071)},()=>resize()]
 ]
 if(available){
