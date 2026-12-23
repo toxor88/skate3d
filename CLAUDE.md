@@ -33,7 +33,8 @@ HUD and the main loop. Everything else lives in `dallas/`, one concern per file:
 
 - Geometry: `path.js` (stair profile, plan curve, terrain, `surf`), `spot.js` (stairs, walls, fence, street), `wear.js` (chipped edges, weld beads),
   `grass.js`, `trees.js`, `debris.js` (gravel, twigs, weeds; own random series),
-  `decals.js` (gum, spills, stickers: one mesh, one texture; stickers are ray-projected), `furniture.js`, `cars.js`, `far-field.js`, `neighbourhood.js`
+  `decals.js` (gum, spills, survey paint, tags, stickers: one mesh, one texture; stickers are ray-projected),
+  `litter.js` (cigarette ends, cans, paper), `furniture.js`, `cars.js`, `far-field.js`, `neighbourhood.js`
 - Rendering: `env.js` (renderer, scene, post targets, SSR/PCSS toggles), `assets.js` (all loading),
   `lighting.js` (sun, sky, haze, skate shadow rig), `park-materials.js`, `skate-finish.js`, `batching.js`
 - Models: `models.js` (loads the GLB packs in `assets/models/`), `lod.js` (distance-based detail; one

@@ -1,10 +1,10 @@
 // @ts-check
 import * as T from 'three'
-import {toWorld,stairY,phi,walkOutline,onPath,H,RUN,NA,NB,B0,LA,STAIR_HALF} from './path.js'
+import {toWorld,stairY,phi,line,walkOutline,onPath,H,RUN,NA,NB,B0,LA,STAIR_HALF,WALL} from './path.js'
 import {series} from './wear.js'
 
 const {PI,cos,sin,abs,floor,max,min}=Math
-const WIDTH=1024,HEIGHT=1536
+const WIDTH=1024,HEIGHT=2048
 
 /** Pixel rectangles in the shared texture: [x, y, width, height]. */
 const square=(/** @type {number} */i)=>[(i%4)*256,floor(i/4)*256,256,256]
@@ -12,6 +12,9 @@ const wide=(/** @type {number} */i)=>[(i%2)*512,512+floor(i/2)*256,512,256]
 const STICKERS=[...Array.from({length:8},(_,i)=>({rect:square(i),w:.085,h:.085})),...Array.from({length:4},(_,i)=>({rect:wide(i),w:.15,h:.075}))]
 const GUM=Array.from({length:8},(_,i)=>[i%8*128,1024,128,128])
 const STAINS=Array.from({length:4},(_,i)=>[i*256,1152,256,256])
+/** Survey paint: water, telephone, excavation corner, a stretch of dashed line. */
+const MARKS=Array.from({length:4},(_,i)=>[i*256,1408,256,256])
+const TAGS=[...Array.from({length:2},(_,i)=>({rect:[i*512,1664,512,256],w:.62,h:.31})),...Array.from({length:4},(_,i)=>({rect:[i*256,1920,256,128],w:.3,h:.15}))]
 
 /**
  * The drawings of all marks on one canvas. The stickers belong to made-up skate crews and shops.
@@ -72,6 +75,7 @@ function drawAtlas(g,r){
   for(let k=0;k<26;k++){g.fillStyle=`rgba(60,60,60,${.1+.3*r()})`;g.beginPath();g.arc((r()-.5)*62,(r()-.5)*56,1+r()*3,0,7);g.fill()}
   g.restore()
  }
+ drawPaint(g,r)
  // Spilled drinks: a faint pool with a darker rim and splashes.
  for(const [x,y,w] of STAINS){
   g.save();g.beginPath();g.rect(x+3,y+3,w-6,w-6);g.clip();g.translate(x+w/2,y+w/2)
@@ -82,6 +86,38 @@ function drawAtlas(g,r){
   for(let k=0;k<16;k++){const a=turn+r()*1.7,d=80+r()*40;g.fillStyle='rgba(255,255,255,.4)';g.beginPath();g.arc(cos(a)*d,sin(a)*d*.85,1.5+r()*5,0,7);g.fill()}
   g.restore()
  }
+}
+
+/**
+ * Spray and marker paint: the utility companies' marks (blue water, orange telephone, white
+ * excavation limits) and a few faded tags.
+ * @param {CanvasRenderingContext2D} g @param {()=>number} r
+ */
+function drawPaint(g,r){
+ /** One tile: soft spray, then drips and wear. @param {number[]} rect @param {string} colour @param {number} width @param {number} wear @param {()=>void} draw */
+ function spray([x,y,w,h],colour,width,wear,draw){
+  g.save();g.beginPath();g.rect(x+3,y+3,w-6,h-6);g.clip();g.translate(x+w/2,y+h/2)
+  g.strokeStyle=g.fillStyle=g.shadowColor=colour;g.lineWidth=width;g.lineCap=g.lineJoin='round';g.shadowBlur=width*.8;g.textAlign='center';g.textBaseline='middle'
+  draw()
+  g.shadowBlur=0
+  for(let i=0;i<150;i++){g.globalAlpha=.15+.5*r();g.beginPath();g.arc((r()-.5)*w*.9,(r()-.5)*h*.9,.5+r()*1.1,0,7);if(r()<.35)g.fill()}
+  g.globalAlpha=1;g.globalCompositeOperation='destination-out'
+  for(let i=0;i<w*h/65536*wear;i++){g.fillStyle=`rgba(0,0,0,${.25+.7*r()})`;g.beginPath();g.ellipse((r()-.5)*w,(r()-.5)*h,1+r()**3*13,.8+r()**2*4,r()*3,0,7);g.fill()}
+  g.restore()
+ }
+ const line=(/** @type {number[][]} */points)=>{g.beginPath();for(const [x,y] of points)g.lineTo(x,y);g.stroke()}
+ const word=(/** @type {string} */t,/** @type {number} */y,/** @type {number} */size,font='"Comic Sans MS", cursive')=>{g.font='700 '+size+'px '+font;g.fillText(t,0,y)}
+ spray(MARKS[0],'#2f7fd0',11,420,()=>{line([[-104,46],[100,46]]);line([[66,16],[102,46],[66,78]]);word('W 6"',-34,84)})
+ spray(MARKS[1],'#ef7a1f',11,420,()=>{line([[-100,52],[100,52]]);line([[-66,24],[-102,52],[-66,82]]);word('TEL',-32,88)})
+ spray(MARKS[2],'#ecebe4',12,420,()=>{line([[-92,30],[-92,-92],[30,-92]]);word('USA',24,66)})
+ spray(MARKS[3],'#2f7fd0',12,420,()=>{line([[-104,0],[-42,2]]);line([[36,-2],[100,1]])})
+ // Tags, drawn as strokes in one movement.
+ spray(TAGS[0].rect,'#22262c',13,900,()=>{g.transform(1,0,-.22,1,0,0);word('kiNk98',-8,124);line([[-190,72],[60,62],[196,78]])})
+ spray(TAGS[1].rect,'#b4b8bd',12,900,()=>{g.transform(1,0,-.18,1,0,0);word('SoLO*',-6,138,'"Segoe Script", "Comic Sans MS", cursive');line([[-150,84],[170,70]])})
+ spray(TAGS[2].rect,'#15181c',7,120,()=>{word('AO crew',0,52)})
+ spray(TAGS[3].rect,'#2a3f8f',7,120,()=>{word('miZu',0,68)})
+ spray(TAGS[4].rect,'#15181c',7,120,()=>{word('LM 8800',0,46)})
+ spray(TAGS[5].rect,'#9c2a24',7,120,()=>{word('rOLL!',0,64)})
 }
 
 /**
@@ -109,6 +145,12 @@ export function createDecals({roadPoint,canvasTexture,metalwork,lod,scene}){
  function flat(/** @type {number[]} */rect,/** @type {number} */x,/** @type {number} */y,/** @type {number} */z,/** @type {number} */size,/** @type {number[]} */c){
   const a=r()*2*PI,ca=cos(a)*size,sa=sin(a)*size
   for(const [u,v] of corners)push(new T.Vector3(x+(u-.5)*ca+(v-.5)*sa,y+.002,z-(u-.5)*sa+(v-.5)*ca),up,rect,u,v,c)
+ }
+ /** Painted sign on the ground, reading along (dx,dz). @param {number[]} rect @param {number} x @param {number} y @param {number} z @param {number} dx @param {number} dz @param {number} size */
+ function painted(rect,x,y,z,dx,dz,size){
+  const l=Math.hypot(dx,dz)/size,ux=dx/l,uz=dz/l
+  // The top of the drawing points to the left of the reading direction.
+  for(const [u,v] of [...corners].reverse())push(new T.Vector3(x+(u-.5)*ux+(v-.5)*uz,y+.0015,z+(u-.5)*uz-(v-.5)*ux),up,rect,u,v,[.5,.5,.5])
  }
  function gum(/** @type {number} */x,/** @type {number} */y,/** @type {number} */z){
   // Most pieces are black with dirt; a few are fresh.
@@ -146,15 +188,32 @@ export function createDecals({roadPoint,canvasTexture,metalwork,lod,scene}){
   if(onPath(x-.03,z-.03)&&onPath(x+.03,z+.03)&&onPath(x-.03,z+.03)&&onPath(x+.03,z-.03)&&(x>21||abs(z)<STAIR_HALF-.1))gum(x,.001,z)
  }
 
+ // ---- survey paint around the covers, the hydrant and the telephone cabinets
+ for(const [k,a,b,dir,size] of [[0,-7.6,8.5,1,.95],[3,-6.2,8.5,1,.95],[3,-4.6,8.45,1,.95],[1,-9.6,12.7,-1,.7],[2,-10.9,10.7,1,.8],[0,16.4,8.3,-1,.9],[3,17.9,8.35,1,.95],[0,-20.9,10.9,1,.8],[1,30.6,12.8,1,.7],[2,4.7,4.1,1,.75],[0,5.9,4.6,-1,.8]]){
+  const [x,z]=roadPoint(a,b),[x1,z1]=roadPoint(a+dir,b)
+  painted(MARKS[k],x,b>11.5?H+.001:H-.004,z,x1-x,z1-z,size)
+ }
+ // ---- tags on the inner faces of the retaining walls; they follow the slope like the wall does
+ for(const [k,s,side] of [[0,LA+1.2,1],[1,B0+2.6,-1],[4,3.4,1],[3,LA+.7,-1],[5,B0+6.2,1]]){
+  const {rect,w,h}=TAGS[k],n=STAIR_HALF*side,size=k<2?1:.8,steps=8
+  const point=(/** @type {number} */u,/** @type {number} */v)=>{
+   // Seen from the stairs the right-hand wall reads uphill, the left-hand one downhill.
+   const at=s-(u-.5)*w*size*side,[x,z]=toWorld(at,n-side*.003)
+   return new T.Vector3(x,line(at)+WALL-.1-(1-v)*h*size*.86,z)
+  }
+  const f=phi(s),face=new T.Vector3(sin(f)*side,0,-cos(f)*side)
+  for(let i=0;i<steps;i++)for(const [u,v] of [...corners].reverse())push(point((i+u)/steps,v),face,rect,(i+u)/steps,v,[.8,.8,.8])
+ }
+
  // ---- stickers
  const ray=new T.Raycaster(),turned=new T.Vector3()
  let stuck=0
  /**
   * Project one sticker onto the meshes, looking along `dir` (horizontal) at the point `at`.
-  * @param {T.Object3D[]} meshes @param {T.Vector3} at @param {T.Vector3} dir @param {number} [size]
+  * @param {T.Object3D[]} meshes @param {T.Vector3} at @param {T.Vector3} dir @param {number} [size] @param {{rect:number[],w:number,h:number}} [what]
   */
- function stick(meshes,at,dir,size=1){
-  const {rect,w,h}=STICKERS[floor(r()*STICKERS.length)],tilt=(r()-.5)*(r()<.2?1.4:.34),grid=4,k=size*(.85+.35*r())
+ function stick(meshes,at,dir,size=1,what=STICKERS[floor(r()*STICKERS.length)]){
+  const {rect,w,h}=what,tilt=(r()-.5)*(r()<.2?1.4:.34),grid=4,k=size*(.85+.35*r())
   const right=new T.Vector3().crossVectors(dir,up).normalize(),light=.62+.3*r()
   /** @type {({p:T.Vector3,n:T.Vector3}|null)[]} */const hits=[]
   for(let j=0;j<=grid;j++)for(let i=0;i<=grid;i++){
@@ -212,6 +271,8 @@ export function createDecals({roadPoint,canvasTexture,metalwork,lod,scene}){
   if(o.model.name==='cabinet'){
    // Flat fronts: spread over the four sides.
    const box=new T.Box3().setFromBufferAttribute(/** @type {T.BufferAttribute} */(shape.attributes.position)),span=box.getSize(new T.Vector3())
+   // One marker tag on each broad side, then the stickers partly over it.
+   for(const flip of [-1,1])stick([mesh],new T.Vector3(0,span.y*.62,0).applyMatrix4(o.matrix),new T.Vector3(0,0,flip).transformDirection(o.matrix),.95,TAGS[2+floor(r()*4)])
    for(let i=0;i<count;i++){
     const wideSide=r()<.7,flip=r()<.5?-1:1,dir=(wideSide?new T.Vector3(0,0,flip):new T.Vector3(flip,0,0)).transformDirection(o.matrix)
     const across=(r()-.5)*.8*(wideSide?span.x:span.z),point=new T.Vector3(wideSide?across:0,span.y*(.35+.5*r()),wideSide?0:across).applyMatrix4(o.matrix)

@@ -17,6 +17,7 @@ import {createCars} from './dallas/cars.js'
 import {createLod} from './dallas/lod.js'
 import {createDebris} from './dallas/debris.js'
 import {createDecals} from './dallas/decals.js'
+import {createLitter} from './dallas/litter.js'
 import {warmUp} from './dallas/warm-up.js'
 import {createFarField} from './dallas/far-field.js'
 import {createNeighbourhood} from './dallas/neighbourhood.js'
@@ -72,7 +73,7 @@ const {roadPoint,breaks,weldModels}=createSpot({fixing,lightFrom,stepLight,paint
 const {tuftMeshes}=createGrass({canvasTexture,rand,grassLook,qualityLevel,scene})
 // ---------------------------------------------------------------- park dressing
 const [stoneScan,bushScan,bermudaScan]=await parkAssets
-let foliageMesh
+let foliageMesh,litterMaterials
 // Detailed models with distance-based detail live in dallas/lod.js.
 const lod=createLod({scene,bias:{low:.45,medium:.7,ultra:1.3,cinematic:1.8}[qualityLevel.name]??1})
 {
@@ -89,6 +90,8 @@ const lod=createLod({scene,bias:{low:.45,medium:.7,ultra:1.3,cinematic:1.8}[qual
  // Gum, spills and stickers live in dallas/decals.js.
  const marks=createDecals({roadPoint,canvasTexture,metalwork,lod,scene})
  console.log('Decals: '+marks.stickers+' stickers, '+marks.triangles+' triangles')
+ // Cigarette ends, cans and paper live in dallas/litter.js.
+ litterMaterials=createLitter({roadPoint,canvasTexture,mergeGeometries,lod})
  // The far field (city ground, tree belt, skyline) lives in dallas/far-field.js.
  createFarField({add,canvasTexture,leafMap,mergeGeometries,sky,skyLookup})
 }
@@ -96,7 +99,7 @@ const lod=createLod({scene,bias:{low:.45,medium:.7,ultra:1.3,cinematic:1.8}[qual
 // The surrounding streets and buildings live in dallas/neighbourhood.js.
 createNeighbourhood({scene,cement,lightFrom,streetLight,streetPack,lod})
 for(const model of weldModels)lod.place(model.model,model.matrix,{limits:[5,15]})
-lod.build({...carPack.materials,...palmPack.materials,...streetPack.materials,...treePack.materials,...debrisPack.materials,weld:fixing},{noShadow:['glass','gravel','weed','weld']})
+lod.build({...carPack.materials,...palmPack.materials,...streetPack.materials,...treePack.materials,...debrisPack.materials,...litterMaterials,weld:fixing},{noShadow:['glass','gravel','weed','weld','litter']})
 
 // Static batching, the flock, motes and landing dust live in dallas/batching.js.
 const {updateFlock,dust}=createBatching({scene,railSteel,mergeGeometries,add,available,ssrEnabled,hdrOK,qualityLevel,renderer,sunDir,windTime})
