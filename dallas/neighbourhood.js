@@ -9,8 +9,8 @@ const {sin,cos,PI,max,min,abs,sqrt,atan}=Math
  * batches for the architecture, no additional shadow pass. Entrances and roof fittings
  * come from dallas/building-details.js and go through the LOD system.
  */
-export function createNeighbourhood({scene,cement,lightFrom,streetLight,streetPack,canvasTexture,mergeGeometries,lod}){
- const details=createBuildingDetails({canvasTexture,mergeGeometries})
+export function createNeighbourhood({scene,cement,lightFrom,streetLight,streetPack,canvasTexture,mergeGeometries,lod,day}){
+ const details=createBuildingDetails({canvasTexture,mergeGeometries,glow:day.signs})
  let house=0
  // Inland Southern California streets beyond the rideable bounds. Two
  // instanced box batches for the architecture; no additional shadow pass.
@@ -210,12 +210,13 @@ export function createNeighbourhood({scene,cement,lightFrom,streetLight,streetPa
     vec2 bound=(vec2(1.64,1.32)-sign(slope)*origin)/max(abs(slope),vec2(.0001));
     float depth=min(2.7,min(bound.x,bound.y));
     vec2 hit=origin+slope*depth;
-    float light=step(.79,roomSeed);
+    float light=step(${day.rooms?'.5':'.79'},roomSeed);
     float drape=smoothstep(.72,.8,abs(origin.x+.14*slope.x)+.31*roomSeed);
     float pleat=.68+.18*sin(48.*(origin.x+.14*slope.x));
     vec3 inside=mix(vec3(.23,.27,.31),vec3(.62,.42,.25),light);
     inside*=mix(.48,1.,smoothstep(-1.28,.6,hit.y))*(depth<2.7?.65:1.);
     if(hit.y<-.53&&abs(hit.x-.36)<.83)inside*=.34;
+    ${day.rooms?`totalEmissiveRadiance+=light*${day.rooms.toFixed(2)}*mix(inside*vec3(1.,.8,.55),vec3(.34,.2,.1)*pleat,drape);`:''}
     diffuseColor.rgb*=mix(inside,vec3(.75,.68,.59)*pleat,drape);
    `)
    if(streetLight){

@@ -56,8 +56,8 @@ body:has(#labels:not([hidden])) header,body.clean :is(header,main,aside,footer,a
 @media(max-width:740px){footer{max-width:55vw;justify-content:end;flex-wrap:wrap}a{font-size:9px}#cam{max-width:48vw}footer span:nth-child(2),footer span:nth-child(8){display:none}header{gap:7px}header small{letter-spacing:.08em}#badge{letter-spacing:0;font-size:9px}}
 @media(max-width:650px){body.moving header{display:none}}
 @media(max-width:510px){#badge{display:none}#hud{top:16vh}#score{top:22vh}footer span:nth-child(7){display:none}#cam{font-size:9px}#help{padding:14px}}
-#quality,#strideMode{color:white;background:#101722bd;border:1px solid #ffffff44;border-radius:5px;font:600 12px Arial;padding:5px 8px;cursor:pointer}
-#quality option,#strideMode option,#effects option{background:#141822}
+#quality,#strideMode,#daytime{color:white;background:#101722bd;border:1px solid #ffffff44;border-radius:5px;font:600 12px Arial;padding:5px 8px;cursor:pointer}
+#quality option,#strideMode option,#daytime option,#effects option{background:#141822}
 #effects{color:white;background:#101722bd;border:1px solid #ffffff44;border-radius:5px;font:600 12px Arial;padding:5px 8px;cursor:pointer}
 @media(max-width:850px){#effects{position:absolute;top:110%;right:0}}
 @media(max-width:510px){#effects{right:auto;left:100px}}
@@ -66,7 +66,7 @@ body:has(#labels:not([hidden])) header,body.clean :is(header,main,aside,footer,a
 #lighting label{display:flex;align-items:center;gap:5px;cursor:pointer}
 #lighting input{margin:0;accent-color:#eeb764}
 #lighting label:has(:disabled){opacity:.5}
-@media(max-width:850px){#lighting{top:calc(100% + 38px)}}
+@media(max-width:850px){#lighting{top:calc(100% + 38px)}#daytime{position:absolute;top:calc(100% + 76px);left:0}}
 </style>
 <script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
 <header>
@@ -81,7 +81,7 @@ body:has(#labels:not([hidden])) header,body.clean :is(header,main,aside,footer,a
 <div><h1>DALLAS KINK</h1><small>LA MESITA PARK &nbsp; / &nbsp; SAN DIEGO</small></div>
 <select id="quality" title="Grafikai min&#337;s&#233;g - v&#225;lt&#225;skor &#250;jraindul a p&#225;lya" aria-label="Grafikai min&#337;s&#233;g">
 <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option><option value="cinematic">Cinematic</option>
-</select><select id="strideMode" title="Hajtásanimáció (J)" aria-label="Hajtásanimáció"><option value="video">Hajtás: Videós</option><option value="orig">Hajtás: Eredeti</option></select></header>
+</select><select id="daytime" title="Napszak – váltáskor újraindul a pálya" aria-label="Napszak"></select><select id="strideMode" title="Hajtásanimáció (J)" aria-label="Hajtásanimáció"><option value="video">Hajtás: Videós</option><option value="orig">Hajtás: Eredeti</option></select></header>
 <div id="help" hidden><strong>Irányítás és trükkök</strong>
 <span>1 Jobb korlát kívülről · 2 Bal korlát kívülről · 3 Jobb korlát belülről (videó) · 4 Korlát teszt · 5 Park</span>
 <span>B Demó: bal lábas 360 inspin topsoul végig a kinken (mint a videóban) · kézzel: 3, Shift+↑+←, ugrás után Shift+D</span>

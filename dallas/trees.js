@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {glsl} from './daytime.js'
 import {SB,toWorld,pathDist,surf,hillY,streetOffset,toPath,WALL_OUT,smooth,streetAngle,streetX,streetZ} from './path.js'
 
 const {sin,cos,PI,max,min,abs,sqrt,atan}=Math
@@ -7,7 +8,7 @@ const {sin,cos,PI,max,min,abs,sqrt,atan}=Math
  * Trees, palms, shrubs and the drought-tolerant planting, merged per material and
  * added to the scene. Uses the seeded park layout random stream in a fixed order.
  */
-export function createTrees({reseed,plantNormals,windTime,sunDir,qualityLevel,canopyShade,rand,add,mergeGeometries,roadPoint,palmPack,treePack,shrubPack,lod,scene,bermudaScan,stoneScan,cement}){
+export function createTrees({reseed,plantNormals,windTime,sunDir,qualityLevel,canopyShade,rand,add,mergeGeometries,roadPoint,palmPack,treePack,shrubPack,lod,scene,bermudaScan,stoneScan,cement,day}){
  // The layout seed is independent of the number of strokes used by other textures.
  reseed(353973178)
  // Wind strength increases along the spine of a frond. Bend only foliage,
@@ -32,7 +33,7 @@ export function createTrees({reseed,plantNormals,windTime,sunDir,qualityLevel,ca
     vec3 lightView=mat3(viewMatrix)*toSun;
     float through=pow(max(0.,dot(-normalize(vViewPosition),lightView)),6.);
     float rim=1.-abs(dot(normal,normalize(vViewPosition)));
-    outgoingLight+=diffuseColor.rgb*vec3(1.48,.93,.34)*through*(.14+.92*rim);
+    outgoingLight+=diffuseColor.rgb*${glsl([1.48*day.through[0],.93*day.through[1],.34*day.through[2]])}*through*(.14+.92*rim);
     #include <opaque_fragment>
    `)
    shader.vertexShader='uniform float windTime;\n'+'attribute vec2 uv1;\n'+(palm?'':'varying float crownShade;\n')+shader.vertexShader.replace('#include <begin_vertex>',`
@@ -70,8 +71,10 @@ export function createTrees({reseed,plantNormals,windTime,sunDir,qualityLevel,ca
   if(x>SB+38&&x<SB+80&&z>-25&&z<-4)return
   const y=surf(x,z).y
   canopyShade(x,z,2.8*s,.8)
-  if(ps>SB+6){
-   for(let j=1;j<=6;j++)canopyShade(x-j*1.55*s,z-j*.1*s,(.8+.41*j)*s,.42)
+  // A low sun draws the soft shade out to one side.
+  if(ps>SB+6&&day.longShade){
+   const [ax,az]=day.longShade
+   for(let j=1;j<=6;j++)canopyShade(x+j*ax*s,z+j*az*s,(.8+.41*j)*s,.42)
   }
   // Crowns are about 1.25 (tree1) and 1 (tree0) times as wide as high: keep them off the stairs.
   const room=(pathDist(x,z)-2.4)*(kind===1?1.55:2)

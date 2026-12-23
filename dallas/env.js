@@ -151,7 +151,8 @@ export function createEnv(params){
   const type=pcss?T.BasicShadowMap:T.PCFShadowMap
   renderer.shadowMap.type=type
  }
- setLighting(params.get('ssr')==='1',params.get('pcss')==='1')
+ // Soft shadows are the default wherever the full post-processing runs (High and up).
+ setLighting(params.get('ssr')==='1',params.has('pcss')?params.get('pcss')==='1':available)
  document.querySelector('header').append(lighting)
  const hdr=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false})
  const bloom=new UnrealBloomPass(new T.Vector2(1,1),.145,.55,1.24)

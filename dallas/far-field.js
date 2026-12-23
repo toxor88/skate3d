@@ -7,7 +7,7 @@ const {sin,cos,PI,max,min,abs,sqrt,atan}=Math
  * The far field: flat city ground, a belt of tree crowns that hides its edge and a hazy
  * skyline of low buildings.
  */
-export function createFarField({add,canvasTexture,treeline,mergeGeometries,sky,skyLookup}){
+export function createFarField({add,canvasTexture,treeline,mergeGeometries,sky,skyLookup,day}){
  // Far field: flat city ground, a belt of tree crowns that hides its edge, and a hazy
  // downtown skyline down the slope. Each is one merged mesh without shadows.
  {
@@ -37,7 +37,7 @@ export function createFarField({add,canvasTexture,treeline,mergeGeometries,sky,s
   }
   const boundary=mergeGeometries(belt)
   boundary.setAttribute('color',new T.Float32BufferAttribute(colors,3))
-  const trees=new T.MeshBasicMaterial({map:treeline,vertexColors:true,alphaTest:.32})
+  const trees=new T.MeshBasicMaterial({map:treeline,vertexColors:true,alphaTest:.32,color:day.colour(day.far)})
   // Twigs lose coverage in the smaller mip levels. Restore it with distance.
   trees.onBeforeCompile=sh=>{
    sh.fragmentShader=sh.fragmentShader.replace('#include <map_fragment>',`
@@ -72,7 +72,7 @@ export function createFarField({add,canvasTexture,treeline,mergeGeometries,sky,s
   const ridgeGeo=new T.BufferGeometry()
   ridgeGeo.setAttribute('position',new T.Float32BufferAttribute(ridges,3))
   ridgeGeo.setAttribute('color',new T.Float32BufferAttribute(tones,3))
-  add(ridgeGeo,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}),false)
+  add(ridgeGeo,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,color:day.colour(day.ridge)}),false)
 
   // Glass, spandrels, recessed windows and evening office lights in one atlas.
   const facade=canvasTexture(1024,1024,(c,w,h)=>{
@@ -155,11 +155,13 @@ export function createFarField({add,canvasTexture,treeline,mergeGeometries,sky,s
      vec3 ray=normalize(facadeRay);
      ray.y=max(.015,ray.y);
      vec3 reflection=texture2D(citySky,equirectUv(cityLookup*ray)).rgb;
-     diffuseColor.rgb+=glass*reflection*vec3(.039,.061,.084)*smoothstep(.015,.26,ray.y);
+     float lit=smoothstep(.2,.45,diffuseColor.r-diffuseColor.b);
+     diffuseColor.rgb*=mix(${day.city[0].toFixed(3)},${day.city[1].toFixed(3)},lit);
+     diffuseColor.rgb+=glass*reflection*vec3(.039,.061,.084)*${day.city[2].toFixed(3)}*smoothstep(.015,.26,ray.y);
     `)
   }
   add(city,glazing,false)
-  add(mergeGeometries(trim),new T.MeshBasicMaterial({color:0x393744}),false)
+  add(mergeGeometries(trim),new T.MeshBasicMaterial({color:new T.Color(0x393744).multiply(day.colour(day.far))}),false)
   add(mergeGeometries(beacons),new T.MeshBasicMaterial({color:new T.Color(4,.05,.01)}),false)
  }
  return {}

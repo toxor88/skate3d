@@ -10,7 +10,7 @@ const {min}=Math
  * Loads every texture, HDR probe, skate model and the embedded park mesh library
  * in parallel. env supplies the shared loader and the quality settings.
  */
-export async function loadAssets({repeat,tex,aniso,qualityLevel,scan,message}){
+export async function loadAssets({repeat,tex,aniso,qualityLevel,scan,message,day}){
  // Leave the optional full-body rig dormant until the character pass.
  const showBody=false
  const skater=showBody?await import('../dallas-rider.js'):null
@@ -83,12 +83,17 @@ export async function loadAssets({repeat,tex,aniso,qualityLevel,scan,message}){
   try{
    const map=await new HDRLoader().loadAsync('./assets/dallas_'+name+'.hdr')
    map.mapping=T.EquirectangularReflectionMapping
+   // The probes were rendered at sunset: tint them for the other times of day.
+   if(day.probe.some(k=>k!==1)){
+    const texels=map.image.data
+    for(let i=0;i<texels.length;i++)if(i%4<3)texels[i]=T.DataUtils.toHalfFloat(T.DataUtils.fromHalfFloat(texels[i])*day.probe[i%4])
+   }
    return map
   }catch(error){console.warn('Local lighting unavailable',name,error);return null}
  }
  const probes=Promise.all([localLight('rail'),localLight('street')])
  const [sky,cement,road,turf,facadeMap,facadeNormal,feetA,feetB,trunkScan,fallenLeaf,fallenMask,bodyParts,carPack,palmPack,streetPack,treePack,shrubPack,debrisPack,roadRelief]=await Promise.all([
-  new HDRLoader().loadAsync('./assets/qwantani_sunset_puresky_hdri_2k.hdr'),
+  new HDRLoader().loadAsync('./assets/'+day.sky+'.hdr'),
   scan('brushed_concrete',2.5,true),scan('asphalt_02',3.3,true),scan('leafy_grass',2),
   tex.loadAsync('./assets/concrete_tile_facade_Diffuse.jpg'),tex.loadAsync('./assets/concrete_tile_facade_nor_gl.jpg'),
   skates,skates.then(pair=>pair.map(foot=>foot.clone())),scan('eucalyptus_bark',1),

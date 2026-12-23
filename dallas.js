@@ -7,6 +7,7 @@ import {camNames,createFeel,createAimCamera} from './dallas/camera.js'
 import {createSkateFinish} from './dallas/skate-finish.js'
 import {createEnv} from './dallas/env.js'
 import {loadAssets} from './dallas/assets.js'
+import {createDaytime} from './dallas/daytime.js'
 import {createLighting} from './dallas/lighting.js'
 import {createParkMaterials} from './dallas/park-materials.js'
 import {createSpot} from './dallas/spot.js'
@@ -60,14 +61,16 @@ function renderPost(){
  renderer.setRenderTarget(null)
  renderer.render(gradeQuad,screenCam)
 }
+// Time of day (?time=morning|noon|sunset|evening): everything that depends on it is in dallas/daytime.js.
+const day=createDaytime(params)
 // Textures, HDR probes, the skate models and the park mesh library load in dallas/assets.js.
-const {skater,shadeRecesses,parkAssets,sky,cement,road,turf,facadeMap,facadeNormal,feetA,feetB,trunkScan,fallenLeaf,fallenMask,bodyParts,stepLight,streetLight,lightFrom,carPack,palmPack,streetPack,treePack,shrubPack,debrisPack,roadRelief}=await loadAssets({repeat,tex,aniso,qualityLevel,scan,message})
+const {skater,shadeRecesses,parkAssets,sky,cement,road,turf,facadeMap,facadeNormal,feetA,feetB,trunkScan,fallenLeaf,fallenMask,bodyParts,stepLight,streetLight,lightFrom,carPack,palmPack,streetPack,treePack,shrubPack,debrisPack,roadRelief}=await loadAssets({repeat,tex,aniso,qualityLevel,scan,message,day})
 // Skate finish (liner/frame prints, per-material shaders) lives in dallas/skate-finish.js.
 const {skateFinish,kit}=createSkateFinish({canvasTexture})
 // Sun, sky, haze, skate finish and the skate shadow rig live in dallas/lighting.js.
-const {sunDir,skyLookup,windTime,sunVeil,clouds,sun,skateMapSize,detail,followShadow,isolateSkates}=createLighting({scene,renderer,qualityLevel,params,camA,camB,sky,feetA,feetB,kit,skateFinish,shadeRecesses,facadeMap,facadeNormal,repeat})
+const {sunDir,skyLookup,windTime,sunVeil,clouds,lamps,sun,skateMapSize,detail,followShadow,isolateSkates}=createLighting({scene,renderer,qualityLevel,params,camA,camB,sky,feetA,feetB,kit,skateFinish,shadeRecesses,facadeMap,facadeNormal,repeat,day})
 // Light shafts in the haze (dallas/shafts.js), High and up; ?shafts=0 and ?clouds=0 switch the effects off.
-const shafts=available&&params.get('shafts')!=='0'?createShafts({renderer,sun,sunDir,quality:qualityLevel.name,depth:post.depth}):null
+const shafts=available&&day.shafts&&params.get('shafts')!=='0'?createShafts({renderer,sun,sunDir,quality:qualityLevel.name,color:day.shafts,depth:post.depth}):null
 // ---------------------------------------------------------------- materials
 // Parallax depth of the asphalt (dallas/parallax.js); ?pom=0 switches it off for comparison.
 const parallax={value:params.get('pom')!=='0'}
@@ -84,29 +87,30 @@ let litterMaterials
 const lod=createLod({scene,bias:{low:.45,medium:.7,ultra:1.3,cinematic:1.8}[qualityLevel.name]??1})
 {
  // Trees, palms and planting live in dallas/trees.js.
- createTrees({reseed,plantNormals,windTime,sunDir,qualityLevel,canopyShade,rand,add,mergeGeometries,roadPoint,palmPack,treePack,shrubPack,lod,scene,bermudaScan,stoneScan,cement})
+ createTrees({reseed,plantNormals,windTime,sunDir,qualityLevel,canopyShade,rand,add,mergeGeometries,roadPoint,palmPack,treePack,shrubPack,lod,scene,bermudaScan,stoneScan,cement,day})
  // Street furniture and signs live in dallas/furniture.js.
- const {metalwork}=createFurniture({roadPoint,canopyShade,add,mergeGeometries,scene,canvasTexture,trunkScan,streetPack,lod})
+ const {metalwork,lights}=createFurniture({roadPoint,canopyShade,add,mergeGeometries,scene,canvasTexture,trunkScan,streetPack,lod,day})
+ lamps?.place(lights)
  // Parked cars live in dallas/cars.js.
  createCars({roadPoint,mergeGeometries,add,boxGeo,asphalt,carPack,lod,canvasTexture})
  // Gravel and weeds live in dallas/debris.js.
- createDebris({roadPoint,breaks,debrisPack,lod,windTime,sunDir})
+ createDebris({roadPoint,breaks,debrisPack,lod,windTime,sunDir,day})
  // Gum, spills and stickers live in dallas/decals.js.
  const marks=createDecals({roadPoint,canvasTexture,metalwork,lod,scene})
  console.log('Decals: '+marks.stickers+' stickers, '+marks.triangles+' triangles')
  // Cigarette ends, cans and paper live in dallas/litter.js.
  litterMaterials=createLitter({roadPoint,canvasTexture,mergeGeometries,lod})
  // The far field (city ground, tree belt, skyline) lives in dallas/far-field.js.
- createFarField({add,canvasTexture,treeline:treePack.materials.treeline.map,mergeGeometries,sky,skyLookup})
+ createFarField({add,canvasTexture,treeline:treePack.materials.treeline.map,mergeGeometries,sky,skyLookup,day})
 }
 
 // The surrounding streets and buildings live in dallas/neighbourhood.js.
-const buildingMaterials=createNeighbourhood({scene,cement,lightFrom,streetLight,streetPack,canvasTexture,mergeGeometries,lod})
+const buildingMaterials=createNeighbourhood({scene,cement,lightFrom,streetLight,streetPack,canvasTexture,mergeGeometries,lod,day})
 for(const model of weldModels)lod.place(model.model,model.matrix,{limits:[5,15]})
 lod.build({...carPack.materials,...palmPack.materials,...streetPack.materials,...treePack.materials,...shrubPack.materials,...debrisPack.materials,...litterMaterials,...buildingMaterials,weld:fixing},{noShadow:['glass','gravel','weed','weld','litter','building']})
 
 // Static batching, the flock, motes and landing dust live in dallas/batching.js.
-const {updateFlock,dust}=createBatching({scene,railSteel,mergeGeometries,add,available,ssrEnabled,hdrOK,qualityLevel,renderer,sunDir,windTime})
+const {updateFlock,dust}=createBatching({scene,railSteel,mergeGeometries,add,available,ssrEnabled,hdrOK,qualityLevel,renderer,sunDir,windTime,day})
 // ---------------------------------------------------------------- riders
 // A = original topsoul (exact game.js values), B = video topsoul. Same physics, same position.
 const riderA=new T.Group(),riderB=new T.Group()
@@ -828,7 +832,8 @@ const tests=[
  ...(buildingMesh?[['Épületrészletek nélkül',()=>{buildingMesh.visible=false},()=>{buildingMesh.visible=true}]]:[]),
  ...(roadRelief?[['Aszfalt-parallax nélkül',()=>{parallax.value=false},()=>{parallax.value=true}]]:[]),
  ...(shafts?[['Fénysugarak nélkül',()=>{shafts.enabled=false},()=>{shafts.enabled=true}]]:[]),
- ...(clouds.wind[1]?[['Felhőárnyék nélkül',()=>{clouds.wind[1]=0},()=>{clouds.wind[1]=.5}]]:[]),
+ ...(lamps?[['Lámpafény nélkül',()=>lamps.light(false),()=>lamps.light(true)]]:[]),
+ ...(clouds.wind[1]?[['Felhőárnyék nélkül',()=>{clouds.wind[1]=0},()=>{clouds.wind[1]=day.clouds}]]:[]),
  ['Fele ennyi képpont',()=>{renderer.setPixelRatio(renderer.getPixelRatio()*.7071)},()=>resize()]
 ]
 if(available){

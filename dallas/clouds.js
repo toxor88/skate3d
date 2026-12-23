@@ -22,11 +22,11 @@ const CLOUD=`
  * shadow map already is the position across the beam, so no material needs a new varying.
  * Call before the first material compiles.
  * @param {{value:number}} windTime
- * @param {boolean} enabled
+ * @param {number} strength  share of the sunlight a cloud takes away, 0 = off
  */
-export function createClouds(windTime,enabled){
+export function createClouds(windTime,strength){
  // Three clones uniforms per material but keeps typed arrays by reference: one array serves all.
- const wind=new Float32Array([0,enabled?.5:0])
+ const wind=new Float32Array([0,strength])
  const chunks=/** @type {Record<string,string>} */(T.ShaderChunk)
  for(const name of ['standard','physical','lambert','phong','toon'])
   /** @type {any} */(T.ShaderLib)[name].uniforms.cloudWind={value:wind}

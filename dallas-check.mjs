@@ -305,9 +305,9 @@ console.log('5 quality profiles and adaptive resolution OK')
  const sunDir=new T.Vector3(1,.216,.065).normalize()
  const sun=new T.DirectionalLight(),camA=new T.PerspectiveCamera(),camB=camA.clone()
  const chunks={lights_fragment_begin:T.ShaderChunk.lights_fragment_begin}
- const {detail,followShadow,isolateSkates}=Function('T','qualityLevel','sunDir','sun','camA','camB','scene',
+ const {detail,followShadow,isolateSkates}=Function('T','qualityLevel','sunDir','sun','camA','camB','scene','day',
   light.slice(light.indexOf('const skateMapSize='),light.indexOf('// end skate shadow rig'))+';return {detail,followShadow,isolateSkates}')(
-  {...T,ShaderChunk:chunks},{samples:2,detail:0},sunDir,sun,camA,camB,new T.Scene())
+  {...T,ShaderChunk:chunks},{samples:2,detail:0},sunDir,sun,camA,camB,new T.Scene(),{sunColor:0xffffff})
  assert.equal(detail.shadow.mapSize.x,1024)
  assert(chunks.lights_fragment_begin.includes('directionalShadowMap[ 1 ]'))
  const boot=new T.Mesh()

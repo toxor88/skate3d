@@ -1,5 +1,6 @@
 // @ts-check
 import * as T from 'three'
+import {glsl} from './daytime.js'
 import {toWorld,hillY,stairY,onPath,walkOutline,walkJoints,H,RUN,NA,NB,B0,LA,LB,RE,STAIR_HALF,WALL_OUT} from './path.js'
 
 const {PI,abs,atan2,floor,hypot}=Math
@@ -15,8 +16,9 @@ const {PI,abs,atan2,floor,hypot}=Math
  * @param {ReturnType<typeof import('./lod.js').createLod>} o.lod
  * @param {{value:number}} o.windTime
  * @param {T.Vector3} o.sunDir
+ * @param {{through:number[]}} o.day
  */
-export function createDebris({roadPoint,breaks,debrisPack,lod,windTime,sunDir}){
+export function createDebris({roadPoint,breaks,debrisPack,lod,windTime,sunDir,day}){
  const {models,materials}=debrisPack
  let state=9173
  const r=()=>(state=state*16807%2147483647)/2147483647
@@ -153,7 +155,7 @@ export function createDebris({roadPoint,breaks,debrisPack,lod,windTime,sunDir}){
    normal=normalize(mix(normal*faceDirection,mat3(viewMatrix)*vec3(0.,1.,0.),.65));
   `).replace('#include <opaque_fragment>',`
    float through=pow(max(0.,dot(-normalize(vViewPosition),mat3(viewMatrix)*toSun)),3.);
-   outgoingLight+=diffuseColor.rgb*vec3(1.4,1.05,.42)*through*.75;
+   outgoingLight+=diffuseColor.rgb*${glsl([1.4*day.through[0],1.05*day.through[1],.42*day.through[2]])}*through*.75;
    #include <opaque_fragment>
   `)
  }

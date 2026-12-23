@@ -767,12 +767,12 @@ export function motes(scene,dir,clock){
 
 // A short, fixed-size spray from the wheel contact patch on a hard landing.
 // No sparks: these skates slide on polymer plates, not steel-to-steel.
-export function landingDust(scene,clock){
+export function landingDust(scene,clock,color=0xc2a78a){
  const count=26
  const data=new T.BufferAttribute(new Float32Array(count*3),3)
  const geo=new T.BufferGeometry()
  geo.setAttribute('position',data)
- const mat=new T.PointsMaterial({color:0xc2a78a,size:.009,transparent:true,opacity:0,depthWrite:false})
+ const mat=new T.PointsMaterial({color,size:.009,transparent:true,opacity:0,depthWrite:false})
  const points=new T.Points(geo,mat)
  points.visible=false
  points.frustumCulled=false

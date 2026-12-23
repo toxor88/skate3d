@@ -17,9 +17,10 @@ const pass=o=>new T.ShaderMaterial({vertexShader,depthTest:false,depthWrite:fals
  * @param {T.DirectionalLight} o.sun
  * @param {T.Vector3} o.sunDir
  * @param {string} o.quality
+ * @param {[number,number,number]} o.color  brightness of the lit haze
  * @param {T.Texture} o.depth  depth of the finished scene, same size as the output
  */
-export function createShafts({renderer,sun,sunDir,quality,depth}){
+export function createShafts({renderer,sun,sunDir,quality,color,depth}){
  const steps=STEPS[quality]??16
  const options={type:T.HalfFloatType,format:T.RGFormat,depthBuffer:false,minFilter:T.NearestFilter,magFilter:T.NearestFilter}
  const raw=new T.WebGLRenderTarget(1,1,options),smooth=new T.WebGLRenderTarget(1,1,options)
@@ -123,7 +124,7 @@ export function createShafts({renderer,sun,sunDir,quality,depth}){
  quad.frustumCulled=false
  /** @param {T.ShaderMaterial} material @param {T.WebGLRenderTarget} target */
  const draw=(material,target)=>{quad.material=material;renderer.setRenderTarget(target);renderer.render(quad,screen)}
- const colour=new T.Color(1,.62,.32).multiplyScalar(.11)
+ const colour=new T.Color(...color)
  return {
   enabled:true,
   /**

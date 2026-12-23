@@ -7,11 +7,13 @@ const {sin,cos,PI,max,min,abs,sqrt,atan}=Math
  * Street furniture: lamps along the street, globe lamps in the park, benches, bins, hydrants and
  * utility poles from the model pack, the painted park entrance sign and the traffic signs.
  */
-export function createFurniture({roadPoint,canopyShade,add,mergeGeometries,scene,canvasTexture,trunkScan,streetPack,lod}){
+export function createFurniture({roadPoint,canopyShade,add,mergeGeometries,scene,canvasTexture,trunkScan,streetPack,lod,day}){
  /** Meshes that decals.js puts stickers on. */
  const metalwork=[]
+ /** Light sources for dallas/lamps.js. @type {import('./lamps.js').Lamp[]} */
+ const lights=[]
  // Street furniture, merged per material: lamps along the street, globe lamps in the park.
- // The heads only glow (bloom picks them up); no real lights, the sun does the lighting.
+ // The heads only glow (bloom picks them up); in the evening dallas/lamps.js lights the ground.
  {
   const dark=[],glow=[]
   const streetLamp=(a,b,dir)=>{
@@ -20,6 +22,7 @@ export function createFurniture({roadPoint,canopyShade,add,mergeGeometries,scene
    dark.push(new T.BoxGeometry(1.8,.07,.07).rotateZ(.12).rotateY(turn).translate(x+ax*.9,H+7.05,z+az*.9))
    dark.push(new T.BoxGeometry(.72,.1,.28).rotateY(turn).translate(x+ax*2,H+7.16,z+az*2))
    glow.push(new T.BoxGeometry(.52,.03,.2).rotateY(turn).translate(x+ax*2,H+7.1,z+az*2))
+   lights.push({x:x+ax*2,y:H+7.05,z:z+az*2,power:165,range:21,down:1})
   }
   for(let a=-36;a<=36;a+=18){streetLamp(a+4.5,2.0,1);streetLamp(a-4.5,12.2,-1)}
   const globeLamp=(s,n)=>{
@@ -29,10 +32,11 @@ export function createFurniture({roadPoint,canopyShade,add,mergeGeometries,scene
    dark.push(new T.CylinderGeometry(.045,.06,3.1,10).translate(x,y+1.55,z),new T.CylinderGeometry(.11,.14,.35,10).translate(x,y+.17,z))
    dark.push(new T.CylinderGeometry(.1,.07,.12,10).translate(x,y+3.15,z),new T.ConeGeometry(.16,.12,10).translate(x,y+3.68,z))
    glow.push(new T.SphereGeometry(.21,14,10).translate(x,y+3.42,z))
+   lights.push({x,y:y+3.42,z,power:40,range:17,down:0})
   }
   for(const [s,n] of [[SB+2.2,5.6],[SB+2.2,-5.6],[SB+11,6.5],[SB+11,-6.5],[SB+21,8],[SB+21,-8]])globeLamp(s,n)
   metalwork.push(add(mergeGeometries(dark),new T.MeshStandardMaterial({color:0x1d2326,metalness:.6,roughness:.45})))
-  add(mergeGeometries(glow),new T.MeshBasicMaterial({color:new T.Color(2.6,1.9,1.15)}),false)
+  add(mergeGeometries(glow),new T.MeshBasicMaterial({color:day.colour(day.lampGlass)}),false)
  }
  // Scanned street furniture from the model pack (one shared material, see lod.js).
  {
@@ -109,7 +113,7 @@ export function createFurniture({roadPoint,canopyShade,add,mergeGeometries,scene
   g.font='bold 52px Arial';g.fillText('P  A  R  K',631,313)
  })
  const timber=new T.MeshStandardMaterial({map:trunkScan.map,color:0xbb906e})
- const lettering=new T.MeshStandardMaterial({map:parkSign,bumpMap:trunkScan.map,bumpScale:.00085,roughness:.65,emissiveMap:parkSign,emissive:0x57534c})
+ const lettering=new T.MeshStandardMaterial({map:parkSign,bumpMap:trunkScan.map,bumpScale:.00085,roughness:.65,emissiveMap:parkSign,emissive:0x57534c,emissiveIntensity:day.signs})
  place(1.3,6.65,g=>{
   g.position.y=surf(g.position.x,g.position.z).y
   g.rotation.y-=.14
@@ -175,9 +179,9 @@ export function createFurniture({roadPoint,canopyShade,add,mergeGeometries,scene
    plates.push(plate(.46,.61,PARKING,.03).translate(0,2.35,0).applyMatrix4(m))
    for(const side of [0,PI])plates.push(plate(.92,.176,NAME,.012).translate(0,3.1,.002).rotateY(side).translate(0,0,-.06).applyMatrix4(m))
   }
-  const film=new T.MeshStandardMaterial({map:faces,roughness:.42,metalness:.1,emissive:0xffffff,emissiveMap:faces,emissiveIntensity:.035})
+  const film=new T.MeshStandardMaterial({map:faces,roughness:.42,metalness:.1,emissive:0xffffff,emissiveMap:faces,emissiveIntensity:.035*day.signs})
   metalwork.push(add(mergeGeometries(plates),film),add(mergeGeometries(posts),new T.MeshStandardMaterial({map:faces,roughness:.5,metalness:.55})))
  }
  metalwork.push(oldLamp.children[0])
- return {metalwork}
+ return {metalwork,lights}
 }

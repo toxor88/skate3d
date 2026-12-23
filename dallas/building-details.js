@@ -54,10 +54,11 @@ function drawDetails(g,r,glow){
  * @param {object} o
  * @param {(w:number,h:number,paint:(g:CanvasRenderingContext2D,w:number,h:number)=>void)=>T.Texture} o.canvasTexture
  * @param {(list:T.BufferGeometry[])=>T.BufferGeometry} o.mergeGeometries
+ * @param {number} [o.glow]  strength of the entrance lamps
  */
-export function createBuildingDetails({canvasTexture,mergeGeometries}){
+export function createBuildingDetails({canvasTexture,mergeGeometries,glow=1}){
  const paint=(/** @type {boolean} */glow)=>canvasTexture(SIZE,SIZE,g=>drawDetails(g,series(7741),glow))
- const material=new T.MeshStandardMaterial({map:paint(false),emissiveMap:paint(true),emissive:0xffffff,emissiveIntensity:1.6,roughness:.72,metalness:.1,side:T.DoubleSide})
+ const material=new T.MeshStandardMaterial({map:paint(false),emissiveMap:paint(true),emissive:0xffffff,emissiveIntensity:1.6*glow,roughness:.72,metalness:.1,side:T.DoubleSide})
  /** @param {T.BufferGeometry} g @param {number[]} tile */
  function tiled(g,[x,y,w,h]){
   const uv=/** @type {T.BufferAttribute} */(g.attributes.uv)

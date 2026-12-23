@@ -145,6 +145,6 @@ A test és a ruházat procedurális, az arc és a kesztyű alapja MakeHuman. Nin
 
 ## SSR és PCSS
 
-A fejléc két kapcsolója alapból ki van kapcsolva. Az ssr=1 a High, Ultra és Cinematic profil teljes HDR utómunkájával használható. A fémek és üvegfelületek érdessége a köztes kép alfa csatornájába kerül. A mélységből számolt felületi normál a keskeny korlát szélén pontatlan lehet. Sikertelen találatnál megmarad az eredeti környezeti fény. A pcss=1 a nap ortografikus árnyéktérképén nyolc mintából becsüli az árnyékvető távolságát, majd tizenkét mintával szűr. Az első váltás shaderfordítással járhat.
+A fejléc két kapcsolója közül az SSR alapból ki van kapcsolva, a PCSS a High, Ultra és Cinematic profilban be (kikapcsolás: pcss=0). Az ssr=1 a High, Ultra és Cinematic profil teljes HDR utómunkájával használható. A fémek és üvegfelületek érdessége a köztes kép alfa csatornájába kerül. A mélységből számolt felületi normál a keskeny korlát szélén pontatlan lehet. Sikertelen találatnál megmarad az eredeti környezeti fény. A pcss=1 a nap ortografikus árnyéktérképén nyolc mintából becsüli az árnyékvető távolságát, majd tizenkét mintával szűr. Az első váltás shaderfordítással járhat.
 
 A dallas.html?quality=high&profile=lighting&1080p&t=4.5&cam=5 rögzített közeli grindnézetet mér, képkockakorlát és adaptív felbontás nélkül. Az 1080p paraméter elhagyásával az ablakhoz igazodik. A 2026. december 22-i RX 580 mérésben az alap 7,08 ms, csak SSR mellett 7,96 ms, csak PCSS mellett 7,51 ms, együtt 8,45 ms volt az átlagos képkockaidő. Ezek egyetlen kameraállás eredményei.

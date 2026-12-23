@@ -8,7 +8,7 @@ const {sin,cos,PI,max,min,abs,sqrt,atan}=Math
  * Static batching of the park meshes, the flock of birds, the cutout/rail shader fix-ups,
  * the drifting motes and the landing dust.
  */
-export function createBatching({scene,railSteel,mergeGeometries,add,available,ssrEnabled,hdrOK,qualityLevel,renderer,sunDir,windTime}){
+export function createBatching({scene,railSteel,mergeGeometries,add,available,ssrEnabled,hdrOK,qualityLevel,renderer,sunDir,windTime,day}){
  // ---------------------------------------------------------------- static batching
  // The spot is built from thousands of small meshes (fence bars, posts, plates, steps).
  // Everything static is merged per material once, in world space. The rail's top tube stays
@@ -87,8 +87,8 @@ export function createBatching({scene,railSteel,mergeGeometries,add,available,ss
   })
  }
  const updateFlock=makeFlock()
- if(qualityLevel.samples)motes(scene,sunDir,windTime)
- const dust=qualityLevel.ao?landingDust(scene,windTime):null
+ if(qualityLevel.samples&&day.shafts)motes(scene,sunDir,windTime)
+ const dust=qualityLevel.ao?landingDust(scene,windTime,day.lamps?0x1c1a1a:undefined):null
 
  return {updateFlock,dust}
 }

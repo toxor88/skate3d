@@ -1,5 +1,7 @@
 import * as T from 'three'
 import {createClouds} from './clouds.js'
+import {createLamps} from './lamps.js'
+import {glsl} from './daytime.js'
 
 const {sin,cos,PI,max,min}=Math
 
@@ -9,13 +11,11 @@ const {sin,cos,PI,max,min}=Math
  * is added to the given scene; the returned values are what the loop and the
  * park materials need.
  */
-export function createLighting({scene,renderer,qualityLevel,params,camA,camB,sky,feetA,feetB,kit,skateFinish,shadeRecesses,facadeMap,facadeNormal,repeat}){
- // Brightest texel of Qwantani Sunset (2k). Rotate the photograph and the
- // specular environment together so highlights and shadows point at the same sun.
- const sunAzimuth=.065,sunDir=new T.Vector3(cos(sunAzimuth),.216,sin(sunAzimuth)).normalize()
- const skyLon=2*PI*(1228.5/2048-.5),skyLat=PI*(.5-477.5/1024)
- const capturedSun=new T.Vector3(cos(skyLon)*cos(skyLat),sin(skyLat),sin(skyLon)*cos(skyLat))
- const skyRotation=new T.Quaternion().setFromUnitVectors(capturedSun,sunDir)
+export function createLighting({scene,renderer,qualityLevel,params,camA,camB,sky,feetA,feetB,kit,skateFinish,shadeRecesses,facadeMap,facadeNormal,repeat,day}){
+ // The photograph and the specular environment turn together (dallas/daytime.js), so
+ // highlights and shadows point at the same sun.
+ const {sunDir,skyRotation}=day
+ renderer.toneMappingExposure=day.exposure
  const skyLookup=new T.Matrix3().setFromMatrix4(new T.Matrix4().makeRotationFromQuaternion(skyRotation)).transpose()
  // The directional light supplies the direct solar radiance. Keep the sky and
  // cloud contrast in the reflection map without counting the sun twice.
@@ -27,7 +27,7 @@ export function createLighting({scene,renderer,qualityLevel,params,camA,camB,sky
   for(let j=i;j<i+3;j++)rgb[j]=T.DataUtils.toHalfFloat(T.DataUtils.fromHalfFloat(rgb[j])*scale)
  }
  scene.environment=sky
- scene.environmentIntensity=.18
+ scene.environmentIntensity=day.environment
  scene.environmentRotation.setFromQuaternion(skyRotation)
  // loadSkates shares materials across both feet. Give each side and wheel its
  // own uniforms, reusing the matching material in the two comparison views.
@@ -48,7 +48,7 @@ export function createLighting({scene,renderer,qualityLevel,params,camA,camB,sky
      m.roughness=roughness
      m.envMap=sky
      m.envMapRotation.copy(scene.environmentRotation)
-     m.envMapIntensity=.21
+     m.envMapIntensity=.21*(day.environment/.18)
      skateFinish(m,random)
      shadeRecesses(m)
      finishes.set(key,m)
@@ -61,15 +61,15 @@ export function createLighting({scene,renderer,qualityLevel,params,camA,camB,sky
   }
  }
  const windTime={value:0},sunVeil={value:1}
- const clouds=createClouds(windTime,params.get('clouds')!=='0')
+ const clouds=createClouds(windTime,params.get('clouds')==='0'?0:day.clouds)
  const HAZE=`
   const vec3 sunset=vec3(${sunDir.toArray().join(',')});
   vec3 hazeColor(vec3 d){
    float s=max(0.,dot(normalize(d.xz+1e-5),normalize(sunset.xz)));
-   return mix(vec3(.38,.435,.50),vec3(.69,.425,.277),pow(s,5.))
-     +vec3(.36,.19,.065)*pow(s,36.);
+   return mix(${glsl(day.haze[0])},${glsl(day.haze[1])},pow(s,5.))
+     +${glsl(day.haze[2])}*pow(s,36.);
   }`
- scene.fog=new T.FogExp2(0xc78c85,.0027)
+ scene.fog=new T.FogExp2(0xc78c85,day.fog)
  T.ShaderChunk.fog_pars_vertex='#ifdef USE_FOG\n varying float vFogDepth;varying vec3 vFogRay;\n#endif'
  T.ShaderChunk.fog_vertex='#ifdef USE_FOG\n vFogDepth=-mvPosition.z;vFogRay=mvPosition.xyz*mat3(viewMatrix);\n#endif'
  T.ShaderChunk.fog_pars_fragment='#ifdef USE_FOG\n uniform vec3 fogColor;uniform float fogDensity;varying float vFogDepth;varying vec3 vFogRay;'+HAZE+'\n#endif'
@@ -98,8 +98,8 @@ export function createLighting({scene,renderer,qualityLevel,params,camA,camB,sky
       texture2D(map,equirectUv(skyLookup*normalize(d-wind*(cycle-.5)))).rgb,1.-abs(cycle*2.-1.));
      float angle=length(d-sunset);
      float disc=1.-smoothstep(.005,.0075,angle);
-     vec3 col=mix(hazeColor(d),radiance*mix(vec3(.24,.205,.186),vec3(.118,.15,.19),smoothstep(.06,.32,d.y)),smoothstep(-.015,.12,d.y));
-     col+=sunVeil*vec3(1.,.72,.38)*(.00024/(.00017+angle*angle)+disc*12.);
+     vec3 col=mix(hazeColor(d),radiance*mix(${glsl(day.skyGain[0])},${glsl(day.skyGain[1])},smoothstep(.06,.32,d.y)),smoothstep(-.015,.12,d.y));
+     col+=sunVeil*${glsl(day.discColor.map(k=>k*day.disc))}*(.00024/(.00017+angle*angle)+disc*12.);
      gl_FragColor=vec4(col,1.);
      #include <tonemapping_fragment>
      #include <colorspace_fragment>
@@ -115,8 +115,8 @@ export function createLighting({scene,renderer,qualityLevel,params,camA,camB,sky
  facadeMap.repeat.set(.33,.33);facadeNormal.repeat.copy(facadeMap.repeat)
 
  // Raking light from the valley puts an amber rim on the dark skate shells.
- const sun=new T.DirectionalLight(0xffc798,3.8)
- sun.position.copy(sunDir).multiplyScalar(40).add(new T.Vector3(6,2,0))
+ const sun=new T.DirectionalLight(day.sunColor,day.sunLight)
+ sun.position.copy(sunDir).multiplyScalar(day.reach).add(new T.Vector3(6,2,0))
  sun.target.position.set(6,2,0)
  sun.castShadow=true
  Object.assign(sun.shadow.camera,{left:-24,right:24,top:22,bottom:-22,near:1,far:90})
@@ -124,11 +124,13 @@ export function createLighting({scene,renderer,qualityLevel,params,camA,camB,sky
  sun.shadow.bias=-.0002
  sun.shadow.normalBias=.012
  sun.shadow.radius=2.1
- scene.add(sun,sun.target,new T.HemisphereLight(0xc2dcff,0xd4ae90,.81))
+ scene.add(sun,sun.target,new T.HemisphereLight(...day.hemisphere))
+ // In the evening the street and park lamps light their surroundings.
+ const lamps=day.lamps?createLamps(sun,[1,.68,.38]):null
  // Isolate the moving skates from the static park. Layer 3 is visible to
  // both player cameras and only the narrow shadow camera, never the park map.
  const skateMapSize=qualityLevel.detail||(qualityLevel.samples?1024:0)
- const detail=new T.DirectionalLight(0xffc798,0)
+ const detail=new T.DirectionalLight(day.sunColor,0)
  function followShadow(x,y,z){
   // No snapping here. Only the skates cast into this map, so its origin
   // must translate continuously with them, even for sub-texel motion.
@@ -168,5 +170,5 @@ export function createLighting({scene,renderer,qualityLevel,params,camA,camB,sky
  }
 
  // end skate shadow rig
- return {sunDir,skyLookup,windTime,sunVeil,clouds,sun,skateMapSize,detail,followShadow,isolateSkates}
+ return {sunDir,skyLookup,windTime,sunVeil,clouds,lamps,sun,skateMapSize,detail,followShadow,isolateSkates}
 }
