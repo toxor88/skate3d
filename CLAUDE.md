@@ -31,7 +31,7 @@
 `dallas.js` is the entry point: it wires the modules, then owns the rider state, input, simulation step,
 HUD and the main loop. Everything else lives in `dallas/`, one concern per file:
 
-- Geometry: `path.js` (stair profile, plan curve, terrain, `surf`), `spot.js` (stairs, walls, fence, street),
+- Geometry: `path.js` (stair profile, plan curve, terrain, `surf`), `spot.js` (stairs, walls, fence, street), `wear.js` (chipped edges, weld beads),
   `grass.js`, `trees.js`, `debris.js` (gravel, twigs, weeds; own random series), `furniture.js`, `cars.js`, `far-field.js`, `neighbourhood.js`
 - Rendering: `env.js` (renderer, scene, post targets, SSR/PCSS toggles), `assets.js` (all loading),
   `lighting.js` (sun, sky, haze, skate shadow rig), `park-materials.js`, `skate-finish.js`, `batching.js`

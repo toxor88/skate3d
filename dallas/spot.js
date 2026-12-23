@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {getAbrasion} from '../materials.js'
+import {series,chipEdge,chipStations,chipAt,bead,saddle} from './wear.js'
 import {kinks,toWorld,RISE,phi,STAIR_HALF,WALL_OUT,WALL_IN,RE,line,WALL,ARC0,TURN,centre,NA,RUN,H,B0,YL,NB,stairY,RS,rails,railPoint,railTop,RAIL,railSlope,railStretch,streetAngle,walkOutline,walkJoints,hillY,SB,entryJoints,onPath} from './path.js'
 
 const {sin,cos,PI,max,min,abs,sqrt,atan}=Math
@@ -8,8 +9,11 @@ const {sin,cos,PI,max,min,abs,sqrt,atan}=Math
  * The staircase, retaining walls, fence, street on top, kerb leaves and the rest of the
  * spot geometry, built from the plan curve in path.js and added to the scene.
  */
-export function createSpot({lightFrom,stepLight,paint,add,cement,hardWear,worldUV,concrete,railSteel,scene,fence,walk,streetDetails,facadeMap,facadeNormal,asphalt,canvasTexture,mergeGeometries,grass,fallenLeaf,fallenMask}){
+export function createSpot({fixing,lightFrom,stepLight,paint,add,cement,hardWear,worldUV,concrete,railSteel,scene,fence,walk,streetDetails,facadeMap,facadeNormal,asphalt,canvasTexture,mergeGeometries,grass,fallenLeaf,fallenMask}){
  let roadPoint            // (along, across) on the top street -> world [x,z]; set while the street is built
+ // Broken concrete edges and welds (dallas/wear.js). Only the visible meshes are chipped; the
+ // rideable surface in path.js keeps its straight edges.
+ const chance=series(7741),breaks=[],weldModels=[]
  // ---------------------------------------------------------------- the spot
  // Samples along s, always including the kinks so the profile stays exact.
  function sList(a,b,step=.1){
@@ -87,6 +91,7 @@ export function createSpot({lightFrom,stepLight,paint,add,cement,hardWear,worldU
   const g=new T.BufferGeometry()
   g.setAttribute('position',new T.Float32BufferAttribute(data.pos,3))
   g.setAttribute('uv',new T.Float32BufferAttribute(data.uv,2))
+  if(data.shade)g.setAttribute('color',new T.Float32BufferAttribute(data.shade,3))
   if(data.corners)g.setAttribute('corner',new T.Float32BufferAttribute(data.corners,2))
   g.computeVertexNormals()
   return add(g,mat,shadow)
@@ -96,32 +101,45 @@ export function createSpot({lightFrom,stepLight,paint,add,cement,hardWear,worldU
  function retainingWalls(postLocations){
   const positions=[],coords=[],shade=[]
   const width=WALL_OUT-WALL_IN
-  const samples=sList(-1.1,RE+.1,.078)
+  const chips=[-1,1].flatMap(side=>[0,1].map(edge=>({side,edge,list:chipEdge(chance,-1,RE,{gap:.55,size:.13,
+   skip:(at,half)=>postLocations.some(t=>abs(at-t)<half+.1)})})))
+  const chipped=(side,edge)=>chips.find(c=>c.side===side&&c.edge===edge).list
+  const base=sList(-1.1,RE+.1,.078)
+  const rows=side=>[...new Set([...base,...chipStations([...chipped(side,0),...chipped(side,1)]),
+   ...postLocations.flatMap(t=>[t-.05,t-.02,t,t+.02,t+.05])])].filter(s=>s>=-1.1&&s<=RE+.1).sort((a,b)=>a-b)
   const crossSection=(s,side)=>{
    const height=line(s)+WALL
    const gap=Math.min(...postLocations.map(t=>abs(s-t)))
    const ring=.34*Math.exp(-gap*gap/.014)
-   function vertex(n,drop,v,ao){
+   // Rust washes off the base plates, over the edges and down the faces.
+   const wash=Math.exp(-gap*gap/.0024)
+   function vertex(n,drop,v,ao,rust=0){
     const [x,z]=toWorld(s,n)
-    return [x,height-drop,z,s+side*2.7,v,ao]
+    return [x,height-drop,z,s+side*2.7,v,ao,rust*wash]
    }
    const lo=side===1?WALL_IN:-WALL_OUT,hi=lo+width
    const bevel=.013+.003*sin(s*23+side)+.002*cos(s*35)
-   return [vertex(lo,2,-2,.54),vertex(lo,.078,-.084,.91),
-    vertex(lo,bevel,-.006,.95),vertex(lo+bevel,0,.013,1.08),
-    vertex(lo+width/2,0,width/2,1-ring),
-    vertex(hi-bevel,0,width-.013,1.08),vertex(hi,bevel,width+.006,.95),
-    vertex(hi,.078,width+.084,.91),vertex(hi,2,width+2,.54)]
+   const [b0,d0]=chipAt(chipped(side,0),s),[b1,d1]=chipAt(chipped(side,1),s)
+   const section=[vertex(lo,2,-2,.54),vertex(lo,.42,-.42,.83,.12),vertex(lo,.078+d0,-.084-d0,.91,.7),
+    vertex(lo,bevel+d0,-.006-d0,.95,.85),vertex(lo+bevel+b0,0,.013+b0,1.08,.8),
+    vertex(lo+width/2,0,width/2,1-ring,1),
+    vertex(hi-bevel-b1,0,width-.013-b1,1.08,.8),vertex(hi,bevel+d1,width+.006+d1,.95,.85),
+    vertex(hi,.078+d1,width+.084+d1,.91,.7),vertex(hi,.42,width+.42,.83,.12),vertex(hi,2,width+2,.54)]
+   section.broken=[min(1,(b0+d0)/.02),min(1,(b1+d1)/.02)]
+   return section
   }
-  function push([x,y,z,u,v,a]){
-   positions.push(x,y,z);coords.push(u,v);shade.push(a,a,a)
+  // fresh: 0..1, the pale inside of the concrete in a break
+  function push([x,y,z,u,v,a,rust],fresh=0){
+   const k=a*(1+.42*fresh)
+   positions.push(x,y,z);coords.push(u,v);shade.push(k*(1-.12*rust),k*(1-.42*rust),k*(1-.66*rust))
   }
   for(const side of [-1,1]){
-   const sections=samples.map(s=>crossSection(s,side))
+   const sections=rows(side).map(s=>crossSection(s,side))
    for(let i=1;i<sections.length;i++){
     const a=sections[i-1],b=sections[i]
     for(let j=0;j<a.length-1;j++){
-     for(const v of [a[j],a[j+1],b[j],b[j],a[j+1],b[j+1]])push(v)
+     const edge=j===3?0:j===6?1:-1,fa=edge<0?0:a.broken[edge],fb=edge<0?0:b.broken[edge]
+     for(const [v,fresh] of [[a[j],fa],[a[j+1],fa],[b[j],fb],[b[j],fb],[a[j+1],fa],[b[j+1],fb]])push(v,fresh)
     }
    }
    for(const end of [0,sections.length-1]){
@@ -129,7 +147,7 @@ export function createSpot({lightFrom,stepLight,paint,add,cement,hardWear,worldU
     for(let j=1;j<section.length-1;j++){
      const face=[section[0],section[j],section[j+1]]
      if(!end)face.reverse()
-     for(const [x,y,z,u,v,a] of face)push([x,y,z,z+.43*x,y,a])
+     for(const [x,y,z,u,v,a] of face)push([x,y,z,z+.43*x,y,a,0])
     }
    }
   }
@@ -181,19 +199,54 @@ export function createSpot({lightFrom,stepLight,paint,add,cement,hardWear,worldU
  {
   // treads (each one follows the curve) and the worn yellow nosing paint
   const steps={pos:[],uv:[],corners:[]},strips={pos:[],uv:[]}
-  const tread=(s0,s1,y)=>band(s0,s1,-STAIR_HALF,STAIR_HALF,()=>y,()=>y-1.4,.12,steps)
+  // The last 15 cm of a tread is a separate, finely divided strip (nose), so that it can be chipped.
+  const LIP=.15,tread=(s0,s1,y)=>band(s0,s1-LIP,-STAIR_HALF,STAIR_HALF,()=>y,()=>y-1.4,.12,steps)
   for(let k=0;k<NA-1;k++)tread(k*RUN,(k+1)*RUN,H-RISE*(k+1))
   tread((NA-1)*RUN,B0,YL)
   for(let k=0;k<NB-1;k++)tread(B0+k*RUN,B0+(k+1)*RUN,YL-RISE*(k+1))
-  const nose=s=>{
-   const y=stairY(s-.01)
-   // broad yellow band on every nosing, as in the reference photo
-   band(s-.13,s+.003,-STAIR_HALF+.03,STAIR_HALF-.03,()=>y+.004,()=>y,.2,strips)
-   band(s,s+.004,-STAIR_HALF+.03,STAIR_HALF-.03,()=>y+.004,()=>y-.09,.2,strips)
+  // A face between two cross-sections of the edge. rows: [s, height] at n0 and at n1.
+  function edgeFace(out,n0,n1,[a0,b0],[a1,b1],shade=null,depth=2){
+   const point=(n,[s,y])=>{const [x,z]=toWorld(s,n);return [x,y,z]}
+   const p=[point(n0,a0),point(n0,b0),point(n1,b1),point(n1,a1)],across=[n0,n0,n1,n1],from=[a0,b0,b1,a1]
+   const flat=abs(a0[0]-b0[0])>abs(a0[1]-b0[1])
+   for(const i of [0,2,1,0,3,2]){
+    out.pos.push(...p[i])
+    out.uv.push(...(flat?[p[i][0],p[i][2]]:[across[i],p[i][1]]))
+    if(out.corners)out.corners.push(across[i],from[i][0]>depth.riser-.001?from[i][1]-depth.y+RISE:from[i][0]-depth.start)
+    if(out.shade){const k=shade?shade[i<2?0:1]:1;out.shade.push(k,k*.98,k*.94)}
+   }
   }
-  for(let k=0;k<NA;k++)nose(k*RUN)
-  for(let k=0;k<NB;k++)nose(B0+k*RUN)
-  bandMesh(steps,stairLight(concrete))
+  steps.shade=Array(steps.pos.length).fill(1)
+  const nose=(s,start)=>{
+   const y=stairY(s-.01),e=.004,inner=STAIR_HALF-.03
+   const chips=start===null?[]:chipEdge(chance,-STAIR_HALF+.05,STAIR_HALF-.05,{gap:.42,size:.085})
+   const cut=[...new Set([-STAIR_HALF,-inner,-.8,0,.8,inner,STAIR_HALF,...chipStations(chips)])].sort((a,b)=>a-b)
+   const at=n=>{const [back,down]=chipAt(chips,n);return {back:back+.002,down:down+.002,broken:min(1,(back+down)/.012)}}
+   for(let i=1;i<cut.length;i++){
+    const n0=cut[i-1],n1=cut[i],a=at(n0),b=at(n1),where={riser:s,y,start}
+    if(start!==null){
+     const shade=[1+.85*a.broken,1+.85*b.broken]
+     edgeFace(steps,n0,n1,[[s-LIP-.002,y],[s-a.back,y]],[[s-LIP-.002,y],[s-b.back,y]],null,where)
+     edgeFace(steps,n0,n1,[[s-a.back,y],[s,y-a.down]],[[s-b.back,y],[s,y-b.down]],shade,where)
+     edgeFace(steps,n0,n1,[[s,y-a.down],[s,y-RISE-.02]],[[s,y-b.down],[s,y-RISE-.02]],null,where)
+    }
+    if(n0<-inner||n1>inner)continue
+    // Broad yellow band on every nosing, as in the reference photo. It is missing in the breaks.
+    edgeFace(strips,n0,n1,[[s-.13,y+e],[s-a.back,y+e]],[[s-.13,y+e],[s-b.back,y+e]])
+    if(a.broken+b.broken<.05)edgeFace(strips,n0,n1,[[s-a.back,y+e],[s+e,y-a.down]],[[s-b.back,y+e],[s+e,y-b.down]])
+    edgeFace(strips,n0,n1,[[s+e,y-a.down],[s+e,y-.09]],[[s+e,y-b.down],[s+e,y-.09]])
+   }
+   for(const c of chips)if(c.half>.045&&chance()<.6){
+    const [x,z]=toWorld(s+.07+.16*chance(),c.at)
+    breaks.push({x,y:y-RISE,z,size:c.half*.62})
+   }
+  }
+  // The first edge belongs to the pad at the top, which stays sharp.
+  for(let k=0;k<NA;k++)nose(k*RUN,k?(k-1)*RUN:null)
+  for(let k=0;k<NB;k++)nose(B0+k*RUN,k?B0+(k-1)*RUN:(NA-1)*RUN)
+  const stone=stairLight(concrete)
+  stone.vertexColors=true
+  bandMesh(steps,stone)
   bandMesh(strips,paint,false).receiveShadow=true
   // Fence: 33 mm top tube (same radius as the MACBA rail, so the contact fit carries over),
   // four lower bars (as in the reference photo), posts. The top tube is short cylinders so railFinish keeps its crown on top.
@@ -248,10 +301,34 @@ export function createSpot({lightFrom,stepLight,paint,add,cement,hardWear,worldU
     add(new T.CylinderGeometry(.021,.021,h,12),fence).position.set(x,line(s)+WALL+h/2,z)
     // Feet sit flush with the sloping coping. Anchor bolts and washers are
     // baked into the static fence batch together with the mounting plate.
+    // The foot of the post rusts first; the sleeve fades into the paint of the fence (uv.y).
+    add(new T.CylinderGeometry(.0214,.0214,.24,12,1,true),fixing).position.set(x,line(s)+WALL+.12,z)
     const tilt=atan(railSlope(s+.001)/railStretch(rail,s))
+    // Welds: under the top tube, and on both sides where the four bars meet the post.
+    const welds=[[8,18],[4,7]].map(([sides,steps])=>{
+     const parts=[bead(.0225,.0045,sides,steps).translate(x,railTop(s)-.0625,z)]
+     for(const drop of [.14,.28,.42,.56])for(const dir of [-1,1]){
+      const p=at(s,-.033-drop),q=at(s+dir*.03,-.033-drop),along=q.sub(p).normalize()
+      if(s+dir*.03<RS||s+dir*.03>RE)continue
+      const side=new T.Vector3().crossVectors(along,up).normalize()
+      parts.push(saddle(bead(.0165,.0042,sides,steps),.0205)
+       .applyMatrix4(basis.makeBasis(side,along,new T.Vector3().crossVectors(side,along)).setPosition(p)))
+     }
+     // Seam where two lengths of tube meet; ground flush on top, where the skates slide.
+     if(kinks.slice(1,-1).includes(s)){
+      const along=at(s+.05,0).sub(at(s-.05,0)).normalize(),side=new T.Vector3().crossVectors(along,up).normalize()
+      parts.push(bead(.033,.0032,sides,steps*2,PI/2+.95,2*PI-1.9)
+       .applyMatrix4(basis.makeBasis(side,along,new T.Vector3().crossVectors(side,along)).setPosition(at(s,-.033))))
+     }
+     const g=mergeGeometries(parts).translate(-x,-railTop(s),-z)
+     g.setIndex(Array.from({length:g.attributes.position.count},(_,i)=>i))
+     return new Map([['weld',g]])
+    })
+    weldModels.push({model:{name:'weld'+weldModels.length,lods:welds},matrix:new T.Matrix4().makeTranslation(x,railTop(s),z)})
     const pose=new T.Quaternion().setFromEuler(new T.Euler(0,-phi(s),tilt,'YXZ'))
     const mount=(geo,u,v,w)=>{
-     const mesh=add(geo,fence)
+     geo.attributes.uv.array.fill(0)
+     const mesh=add(geo,fixing)
      mesh.quaternion.copy(pose)
      mesh.position.set(u,v,w).applyQuaternion(pose).add(new T.Vector3(x,line(s)+WALL,z))
     }
@@ -397,5 +474,5 @@ export function createSpot({lightFrom,stepLight,paint,add,cement,hardWear,worldU
   add(litter,new T.MeshLambertMaterial({map:fallenLeaf,alphaMap:fallenMask,vertexColors:true,alphaTest:.47}))
  }
 
- return {roadPoint}
+ return {roadPoint,breaks,weldModels}
 }

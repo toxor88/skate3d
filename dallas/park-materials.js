@@ -167,9 +167,46 @@ export function createParkMaterials({scene,aniso,qualityLevel,canvasTexture,ceme
   `)
  }
  const fence=new T.MeshStandardMaterial({color:0x60686e,metalness:.72,roughness:.48})
+ // Painted steel with rust breaking through. `fixing` is the same paint for the base plates, bolts
+ // and the feet of the posts, where water stands: its uv.y runs from 0 (rusty) to 1 (like the fence).
+ function rustyPaint(mat,feet){
+  mat.onBeforeCompile=sh=>{
+   sh.uniforms.abrasion={value:getAbrasion()}
+   sh.vertexShader='varying vec3 paintPoint;varying float footing;\n'+sh.vertexShader.replace('#include <begin_vertex>',`
+    #include <begin_vertex>
+    vec4 paintWorld=vec4(transformed,1.);
+    #ifdef USE_BATCHING
+     paintWorld=batchingMatrix*paintWorld;
+    #endif
+    paintPoint=(modelMatrix*paintWorld).xyz;
+    footing=${feet?'1.-uv.y':'0.'};
+   `)
+   sh.fragmentShader='uniform sampler2D abrasion;varying vec3 paintPoint;varying float footing;\n'+sh.fragmentShader.replace('#include <map_fragment>',`
+    #include <map_fragment>
+    float round1=paintPoint.x*.8+paintPoint.z;
+    float patchy=texture2D(abrasion,vec2(round1*.83,paintPoint.y*.71)).r;
+    float fine=texture2D(abrasion,vec2(paintPoint.y*4.3+paintPoint.x*2.9,round1*3.7)).r;
+    float rot=patchy*.55+fine*.45+.34*footing;
+    float rust=smoothstep(.66,.76,rot);
+    float bare=smoothstep(.61,.66,rot)*(1.-rust);
+    diffuseColor.rgb*=.86+.3*fine;
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.33,.33,.32),bare*.6);
+    diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.23,.082,.03),vec3(.1,.043,.024),fine),rust);
+   `).replace('#include <roughnessmap_fragment>',`
+    #include <roughnessmap_fragment>
+    roughnessFactor=mix(roughnessFactor+.16*(fine-.5),.92,rust);
+   `).replace('#include <metalnessmap_fragment>',`
+    #include <metalnessmap_fragment>
+    metalnessFactor*=1.-.9*rust;
+   `)
+  }
+  mat.customProgramCacheKey=()=>'rustyPaint'+feet
+ }
+ const fixing=fence.clone()
+ rustyPaint(fence,false);rustyPaint(fixing,true)
  const railSteel=railFinish()
  lightFrom(railSteel,stepLight,1.08)
- lightFrom(fence,stepLight,.82)
+ lightFrom(fence,stepLight,.82);lightFrom(fixing,stepLight,.82)
  // Extend railFinish's longitudinal coordinate across consecutive instances.
  // The two rails run monotonically along X, with matching local cross sections.
  const finishTube=railSteel.onBeforeCompile
@@ -277,5 +314,5 @@ export function createParkMaterials({scene,aniso,qualityLevel,canvasTexture,ceme
  }
 
  const reseed=value=>{seed=value}
- return {reseed,rand,concrete,walk,grass,asphalt,canopyShade,plantNormals,grassLook,hardWear,paint,fence,railSteel,updateRailContact,mergeGeometries,add,worldUV,boxGeo,streetDetails}
+ return {reseed,rand,concrete,walk,grass,asphalt,canopyShade,plantNormals,grassLook,hardWear,paint,fence,fixing,railSteel,updateRailContact,mergeGeometries,add,worldUV,boxGeo,streetDetails}
 }

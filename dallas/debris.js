@@ -11,11 +11,12 @@ const {PI,abs,atan2,floor,hypot}=Math
  * @param {object} o
  * @param {(along:number,across:number)=>[number,number]} o.roadPoint
  * @param {Awaited<ReturnType<typeof import('./models.js').loadPack>>} o.debrisPack
+ * @param {{x:number,y:number,z:number,size:number}[]} o.breaks  where pieces broke off the concrete edges
  * @param {ReturnType<typeof import('./lod.js').createLod>} o.lod
  * @param {{value:number}} o.windTime
  * @param {T.Vector3} o.sunDir
  */
-export function createDebris({roadPoint,debrisPack,lod,windTime,sunDir}){
+export function createDebris({roadPoint,breaks,debrisPack,lod,windTime,sunDir}){
  const {models,materials}=debrisPack
  let state=9173
  const r=()=>(state=state*16807%2147483647)/2147483647
@@ -86,6 +87,11 @@ export function createDebris({roadPoint,debrisPack,lod,windTime,sunDir}){
   const [x,z]=toWorld(s,side*STAIR_HALF),[ix,iz]=toWorld(s,0),d=hypot(ix-x,iz-z)
   if(r()<.7)drift(x,stairY(s),z,(ix-x)/d,(iz-z)/d,.6+.3*r())
   if(r()<.25)weed(x+(ix-x)/d*.02,stairY(s)-.004,z+(iz-z)/d*.02,.55)
+ }
+ // Pieces that broke off the edges, in the pale grey of the concrete.
+ for(const {x,y,z,size} of breaks)for(let i=1+floor(r()*3);i--;){
+  const s=size*(.45+.6*r()),light=.75+.3*r()
+  lod.place(models['stone'+floor(r()*5)],new T.Matrix4().compose(new T.Vector3(x+(r()-.5)*.16,y-.1*s,z+(r()-.5)*.16),new T.Quaternion().setFromAxisAngle(up,r()*2*PI),new T.Vector3(s,s,s)),{limits:[3,8,20],color:new T.Color(light,light*.97,light*.92)})
  }
  // The foot of the walls in the grass.
  for(const side of [-1,1])for(let s=.3;s<LB;s+=.42)if(r()<.55)for(let i=1+floor(r()*3);i--;){

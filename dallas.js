@@ -64,9 +64,9 @@ const {skateFinish,kit}=createSkateFinish({canvasTexture})
 const {sunDir,skyLookup,windTime,sun,skateMapSize,detail,followShadow,isolateSkates}=createLighting({scene,renderer,qualityLevel,params,camA,camB,sky,feetA,feetB,kit,skateFinish,shadeRecesses,facadeMap,facadeNormal,repeat})
 // ---------------------------------------------------------------- materials
 // Park materials, their looks and the geometry helpers live in dallas/park-materials.js.
-const {reseed,rand,concrete,walk,grass,asphalt,canopyShade,plantNormals,grassLook,hardWear,paint,fence,railSteel,updateRailContact,mergeGeometries,add,worldUV,boxGeo,streetDetails}=createParkMaterials({scene,aniso,qualityLevel,canvasTexture,cement,road,turf,stepLight,lightFrom,wearField,railFinish,windTime,sun,repeat,ssrEnabled})
+const {reseed,rand,concrete,walk,grass,asphalt,canopyShade,plantNormals,grassLook,hardWear,paint,fence,fixing,railSteel,updateRailContact,mergeGeometries,add,worldUV,boxGeo,streetDetails}=createParkMaterials({scene,aniso,qualityLevel,canvasTexture,cement,road,turf,stepLight,lightFrom,wearField,railFinish,windTime,sun,repeat,ssrEnabled})
 // The staircase, walls, fence and the street on top are built in dallas/spot.js.
-const {roadPoint}=createSpot({lightFrom,stepLight,paint,add,cement,hardWear,worldUV,concrete,railSteel,scene,fence,walk,streetDetails,facadeMap,facadeNormal,asphalt,canvasTexture,mergeGeometries,grass,fallenLeaf,fallenMask})
+const {roadPoint,breaks,weldModels}=createSpot({fixing,lightFrom,stepLight,paint,add,cement,hardWear,worldUV,concrete,railSteel,scene,fence,walk,streetDetails,facadeMap,facadeNormal,asphalt,canvasTexture,mergeGeometries,grass,fallenLeaf,fallenMask})
 // Grass tufts live in dallas/grass.js.
 const {tuftMeshes}=createGrass({canvasTexture,rand,grassLook,qualityLevel,scene})
 // ---------------------------------------------------------------- park dressing
@@ -84,14 +84,15 @@ const lod=createLod({scene,bias:{low:.45,medium:.7,ultra:1.3,cinematic:1.8}[qual
  // Parked cars live in dallas/cars.js.
  createCars({roadPoint,mergeGeometries,add,boxGeo,asphalt,carPack,lod,canvasTexture})
  // Gravel and weeds live in dallas/debris.js.
- createDebris({roadPoint,debrisPack,lod,windTime,sunDir})
+ createDebris({roadPoint,breaks,debrisPack,lod,windTime,sunDir})
  // The far field (city ground, tree belt, skyline) lives in dallas/far-field.js.
  createFarField({add,canvasTexture,leafMap,mergeGeometries,sky,skyLookup})
 }
 
 // The surrounding streets and buildings live in dallas/neighbourhood.js.
 createNeighbourhood({scene,cement,lightFrom,streetLight,streetPack,lod})
-lod.build({...carPack.materials,...palmPack.materials,...streetPack.materials,...treePack.materials,...debrisPack.materials},{noShadow:['glass','gravel','weed']})
+for(const model of weldModels)lod.place(model.model,model.matrix,{limits:[5,15]})
+lod.build({...carPack.materials,...palmPack.materials,...streetPack.materials,...treePack.materials,...debrisPack.materials,weld:fixing},{noShadow:['glass','gravel','weed','weld']})
 
 // Static batching, the flock, motes and landing dust live in dallas/batching.js.
 const {updateFlock,dust}=createBatching({scene,railSteel,mergeGeometries,add,available,ssrEnabled,hdrOK,qualityLevel,renderer,sunDir,windTime})
